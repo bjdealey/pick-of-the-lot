@@ -1,0 +1,63 @@
+import {
+  isCarId,
+  labelsFor,
+  rankCars,
+  type CarId,
+  type Label,
+  type SeenCar,
+} from '@pick-of-the-lot/shared';
+import type { Handlers } from './router.ts';
+import { fieldsOf, isMileage, isPrice, isText, isYear, readSettings, saveCards } from './stored.ts';
+
+/** The most cars that one message may carry. */
+const mostCards = 100;
+
+/**
+ * The car that was sent, with only what a card says, or null when a field is broken. A card can't say a car's options:
+ * only its car page can, and only that brings a gone car back.
+ */
+function checkCard(sent: unknown): SeenCar | null {
+  const { id, make, model, price, variant, year, mileage, dealer } = fieldsOf(sent);
+  if (!isCarId(id) || !isText(make) || !isText(model) || !isPrice(price)) return null;
+  if (variant !== undefined && typeof variant !== 'string') return null;
+  if (year !== undefined && !isYear(year)) return null;
+  if (mileage !== undefined && !isMileage(mileage)) return null;
+  if (dealer !== undefined && typeof dealer !== 'string') return null;
+  return {
+    id,
+    make,
+    model,
+    price,
+    ...(variant !== undefined && { variant }),
+    ...(year !== undefined && { year }),
+    ...(mileage !== undefined && { mileage }),
+    ...(dealer !== undefined && { dealer }),
+  };
+}
+
+/** Saves what the cards said, and works out the labels of the cars of saved models. A gone car gets none. */
+async function takeCards(cards: SeenCar[], unreadable: number): Promise<Record<CarId, Label[]>> {
+  const now = Date.now();
+  const { ids, models, cars } = await saveCards(cards, unreadable, now);
+  const seen = ids.flatMap((id) => cars[id] ?? []);
+  const labels: Record<CarId, Label[]> = Object.fromEntries(seen.map(({ id }) => [id, []]));
+  const here = seen.filter((car) => car.goneAt === null);
+  const ranked = rankCars(here, models, Object.values(cars), await readSettings(), now);
+  for (const { car, judgement } of ranked) labels[car.id] = labelsFor(judgement);
+  return labels;
+}
+
+export const carHandlers: Handlers = {
+  'cards-seen': {
+    from: 'content',
+    async handle({ cars, unreadable }) {
+      const count =
+        typeof unreadable === 'number' && Number.isInteger(unreadable) && unreadable >= 0;
+      if (!Array.isArray(cars) || cars.length > mostCards || !count)
+        return { ok: false, error: 'invalid' };
+      const cards = cars.map(checkCard);
+      if (!cards.every((card) => card !== null)) return { ok: false, error: 'invalid' };
+      return { ok: true, value: { labels: await takeCards(cards, unreadable) } };
+    },
+  },
+};

@@ -1,4 +1,4 @@
-import type { SeenCar } from '@pick-of-the-lot/shared';
+import { isCarId, type SeenCar } from '@pick-of-the-lot/shared';
 
 // Reads Sytner's results: see "What it reads from each page" in spec/SPEC.md. The markup is another party's, so it's
 // checked here, and nothing but the facts in that table is taken from a card. Its class names end in a hash that
@@ -9,7 +9,6 @@ export interface CardsRead {
   unreadable: number;
 }
 
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** A car with fewer miles is taken as new. */
 const usedFromMiles = 100;
 
@@ -41,7 +40,7 @@ function readCard(card: Element): SeenCar | 'new' | 'unreadable' {
   const make = card.getAttribute('data-vehicle-make')?.trim();
   const model = card.getAttribute('data-vehicle-model')?.trim();
   const price = priceOf(card);
-  if (!uuid.test(id) || !make || !model || price === null) return 'unreadable';
+  if (!isCarId(id) || !make || !model || price === null) return 'unreadable';
 
   // "2.0 S Exclusive 5dr Auto, 2025": the year follows the last comma.
   const described = textOf(card.querySelector('[class*="vehicle-card__variant"]'));

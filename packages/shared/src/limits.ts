@@ -8,10 +8,13 @@ const jsonBytes = 8_000_000;
 
 const encoder = new TextEncoder();
 
+/** Whether a car last seen then is still stored: after 30 days unseen it isn't, even before a write deletes it. */
+export const seenLately = (lastSeenAt: number, now: number) => now - lastSeenAt < unseenMs;
+
 /** The stored cars to keep: those seen lately, and of them the most recently seen ones that fit the limits. */
 export function keptCars(cars: Record<CarId, Car>, now: number): Record<CarId, Car> {
   const recent = Object.entries(cars)
-    .filter(([, car]) => now - car.lastSeenAt < unseenMs)
+    .filter(([, car]) => seenLately(car.lastSeenAt, now))
     .sort(([, a], [, b]) => b.lastSeenAt - a.lastSeenAt)
     .slice(0, mostCars);
   const kept: [CarId, Car][] = [];

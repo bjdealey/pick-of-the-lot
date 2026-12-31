@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { parseModels, parseSettings, readSettings, saveSettings } from './stored.ts';
+import { parseCars, parseModels, parseSettings, readSettings, saveSettings } from './stored.ts';
 
 const get = vi.fn();
 const set = vi.fn();
@@ -130,4 +130,115 @@ test.each([
 test('leaves out of a model what another version added', () => {
   const stored = { ...x5, later: 1, mustHaves: [{ ...towbar, weight: 2 }] };
   expect(parseModels([stored])).toEqual([x5]);
+});
+
+const id = '00000000-0000-4000-8000-000000000001';
+const otherId = '00000000-0000-4000-8000-000000000002';
+/** A car as this version saves it, with every field given. */
+const car = {
+  id,
+  make: 'BMW',
+  model: 'X5 ESTATE',
+  variant: 'xDrive30d M Sport 5dr Auto',
+  year: 2024,
+  mileage: 12_000,
+  price: 45_000,
+  priceExcludesVat: true,
+  registeredOn: '2024-03-01',
+  dealer: 'Sheffield',
+  exDemo: true,
+  reserved: true,
+  options: ['Tow bar'],
+  firstSeenAt: 1_000,
+  lastSeenAt: 2_000,
+  readAt: 1_500,
+  goneAt: 1_700,
+  removedByUser: true,
+};
+/** A car of which only what every car has was stored. */
+const bare = { make: 'BMW', model: 'X5', price: 20_000, lastSeenAt: 2_000 };
+const bareCar = {
+  ...bare,
+  id,
+  variant: '',
+  year: null,
+  mileage: null,
+  priceExcludesVat: false,
+  registeredOn: null,
+  dealer: '',
+  exDemo: false,
+  reserved: false,
+  options: null,
+  firstSeenAt: 2_000,
+  readAt: null,
+  goneAt: null,
+  removedByUser: false,
+};
+
+test.each([undefined, null, 'x', 5, {}, []])('has no cars when %j is stored', (stored) => {
+  expect(parseCars(stored)).toEqual({});
+});
+
+test('reads a car that this version saved', () => {
+  expect(parseCars({ [id]: car })).toEqual({ [id]: car });
+});
+
+test.each([
+  null,
+  'x',
+  {},
+  { ...car, make: ' ' },
+  { ...car, model: 5 },
+  { ...car, price: 0 },
+  { ...car, price: '45000' },
+  { ...car, lastSeenAt: undefined },
+])('drops the broken car %j, and keeps the others', (broken) => {
+  expect(parseCars({ [id]: car, [otherId]: broken })).toEqual({ [id]: car });
+});
+
+test.each(['x', id.slice(1), `${id}0`, id.replace('4000', 'ABCD')])(
+  'drops a car stored under %j, which is not an id',
+  (key) => {
+    expect(parseCars({ [key]: car })).toEqual({});
+  },
+);
+
+test('takes the id that the car is stored under', () => {
+  expect(parseCars({ [id]: { ...car, id: 'javascript:alert(1)' } })).toEqual({ [id]: car });
+});
+
+test('falls back for what was not stored', () => {
+  expect(parseCars({ [id]: bare })).toEqual({ [id]: bareCar });
+});
+
+test('falls back field by field', () => {
+  const stored = {
+    ...bare,
+    variant: 5,
+    year: '2024',
+    mileage: -1,
+    priceExcludesVat: 'yes',
+    registeredOn: 'March',
+    dealer: null,
+    exDemo: 1,
+    reserved: {},
+    options: 'Tow bar',
+    firstSeenAt: '1000',
+    readAt: Number.NaN,
+    goneAt: 'x',
+    removedByUser: 'true',
+  };
+  expect(parseCars({ [id]: stored })).toEqual({ [id]: bareCar });
+});
+
+test('keeps the option lines that are text', () => {
+  const options = ['Tow bar', 5, null, 'Heated seats'];
+  expect(parseCars({ [id]: { ...car, options } })[id]?.options).toEqual([
+    'Tow bar',
+    'Heated seats',
+  ]);
+});
+
+test('leaves out of a car what another version added', () => {
+  expect(parseCars({ [id]: { ...car, later: 1 } })).toEqual({ [id]: car });
 });
