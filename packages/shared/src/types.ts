@@ -83,3 +83,7 @@ export interface Judgement {
     | { kind: 'excludes-vat' }
     | { kind: 'no-facts' }; // no mileage or no age
 }
+
+/** What the worker answers to every message. */
+export type Answer<T> =
+  { ok: true; value: T } | { ok: false; error: 'invalid' | 'limit' | 'storage' };

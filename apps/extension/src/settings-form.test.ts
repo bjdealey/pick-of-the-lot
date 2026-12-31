@@ -38,3 +38,13 @@ test('says so when a change is not saved, and puts it back', async () => {
   await vi.waitFor(() => expect(status()).toMatch(/couldn't be saved/));
   expect(box().checked).toBe(true);
 });
+
+test('keeps the mileage numbers when the box changes', async () => {
+  get.mockResolvedValue({ settings: { normalMiles: 8_000, heavyMiles: 20_000 } });
+  await setUp(document);
+  box().click();
+  await vi.waitFor(() => expect(status()).toBe('Saved.'));
+  expect(set).toHaveBeenCalledWith({
+    settings: { normalMiles: 8_000, heavyMiles: 20_000, showTitle: false },
+  });
+});

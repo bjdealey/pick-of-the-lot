@@ -17,6 +17,14 @@ describe('normalise', () => {
     );
   });
 
+  it('strips every kind of mark, whatever else the text has', () => {
+    const marks = Array.from({ length: 0x110000 }, (_, code) => String.fromCodePoint(code)).filter(
+      (char) => /\p{M}/u.test(char),
+    );
+    expect(marks.length).toBeGreaterThan(2000);
+    expect(marks.filter((mark) => normalise(`a${mark}b – “c”`) !== 'ab c')).toEqual([]);
+  });
+
   it('does not turn a trade mark sign into letters', () => {
     expect(normalise('Apple CarPlay™ & Sat Nav®')).toBe('apple carplay sat nav');
   });
@@ -36,6 +44,12 @@ describe('listsMustHave', () => {
   it('finds any one of the wordings', () => {
     const lines = ['Trailer coupling, swivelling'];
     expect(listsMustHave(lines, mustHave('tow bar', 'towbar', 'trailer coupling'))).toBe(true);
+  });
+
+  it('reads on past a line that has only some of the words, or has them inside others', () => {
+    const lines = ['Seats in cloth', 'Preheated seats', 'Heated mirrors', 'Seats, heated'];
+    expect(listsMustHave(lines, mustHave('seats heated'))).toBe(true);
+    expect(listsMustHave(lines.slice(0, 3), mustHave('seats heated'))).toBe(false);
   });
 
   it('does not match words spread over two lines', () => {
