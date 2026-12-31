@@ -11,6 +11,7 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+export * from './car-page.ts';
 export * from './limits.ts';
 export * from './merge.ts';
 export * from './models.ts';
