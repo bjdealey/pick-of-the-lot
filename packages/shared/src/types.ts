@@ -2,6 +2,11 @@
 
 export type CarId = string; // a lower-case UUID, checked
 
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+export const isCarId = (value: unknown): value is CarId =>
+  typeof value === 'string' && uuid.test(value);
+
 export interface Car {
   id: CarId;
   make: string;

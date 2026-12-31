@@ -53,7 +53,13 @@ const x5: SavedModel = { id: 'x5', make: 'BMW', model: 'X5', mustHaves: [] };
 const x5Estate: SavedModel = { id: 'x5-estate', make: 'BMW', model: 'X5 Estate', mustHaves: [] };
 const a4: SavedModel = { id: 'a4', make: 'Audi', model: 'A4', mustHaves: [mustHave('Towbar')] };
 
-const car = (make: string, model: string) => ({ make, model, price: 20_000 });
+/** A stored car, seen lately: one that doesn't say when it was seen is broken, and a write of the cars drops it. */
+const car = (make: string, model: string) => ({
+  make,
+  model,
+  price: 20_000,
+  lastSeenAt: Date.now(),
+});
 const cars = {
   estate: car('BMW', 'X5 ESTATE'),
   diesel: car('BMW', 'X5 DIESEL ESTATE'),

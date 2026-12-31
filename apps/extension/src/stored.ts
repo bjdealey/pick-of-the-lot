@@ -1,11 +1,17 @@
 import {
   asWords,
   defaultSettings,
+  isCarId,
+  keptCars,
   matchModel,
+  mergeCar,
   modelLimits,
   normalise,
+  type Car,
+  type CarId,
   type MustHave,
   type SavedModel,
+  type SeenCar,
   type Settings,
 } from '@pick-of-the-lot/shared';
 
@@ -90,6 +96,158 @@ function overStored(model: SavedModel, stored: unknown) {
   return { ...before, ...model, mustHaves };
 }
 
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+export const isPrice = (value: unknown): value is number => isFiniteNumber(value) && value > 0;
+
+export const isMileage = (value: unknown): value is number => isFiniteNumber(value) && value >= 0;
+
+export const isYear = (value: unknown): value is number =>
+  isFiniteNumber(value) && Number.isInteger(value);
+
+const timeOrNull = (value: unknown) => (isFiniteNumber(value) ? value : null);
+
+const textOr = (value: unknown) => (typeof value === 'string' ? value : '');
+
+/** The car in what was stored under this id, or null without what every car has. */
+function parseCar(id: CarId, stored: unknown): Car | null {
+  const found = fieldsOf(stored);
+  const { make, model, price, year, mileage, registeredOn, options, lastSeenAt } = found;
+  if (!isCarId(id) || !isText(make) || !isText(model) || !isPrice(price)) return null;
+  if (!isFiniteNumber(lastSeenAt)) return null;
+  return {
+    id,
+    make,
+    model,
+    variant: textOr(found.variant),
+    year: isYear(year) ? year : null,
+    mileage: isMileage(mileage) ? mileage : null,
+    price,
+    priceExcludesVat: found.priceExcludesVat === true,
+    registeredOn:
+      typeof registeredOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(registeredOn)
+        ? registeredOn
+        : null,
+    dealer: textOr(found.dealer),
+    exDemo: found.exDemo === true,
+    reserved: found.reserved === true,
+    options: Array.isArray(options) ? options.filter((line) => typeof line === 'string') : null,
+    firstSeenAt: timeOrNull(found.firstSeenAt) ?? lastSeenAt,
+    lastSeenAt,
+    readAt: timeOrNull(found.readAt),
+    goneAt: timeOrNull(found.goneAt),
+    removedByUser: found.removedByUser === true,
+  };
+}
+
+/** The cars in what was stored, whatever that is. */
+export function parseCars(stored: unknown): Record<CarId, Car> {
+  return Object.fromEntries(
+    Object.entries(fieldsOf(stored)).flatMap(([id, entry]) => {
+      const car = parseCar(id, entry);
+      return car ? [[id, car]] : [];
+    }),
+  );
+}
+
+/**
+ * The one way that `cars` is written, so that the limits of 30 days, 1,000 cars and 8 MB always hold. What else
+ * changes goes in the same write. An entry that doesn't say when it was seen is broken, and is dropped. The others
+ * are stored as they are, with what another version added. Returns what was stored.
+ */
+async function writeCars(
+  cars: Record<string, unknown>,
+  others: Record<string, unknown>,
+  now: number,
+): Promise<Record<string, unknown>> {
+  const dated = Object.entries(cars).filter(([, car]) => isFiniteNumber(fieldsOf(car).lastSeenAt));
+  // keptCars looks only at when each car was seen and how long it is as JSON.
+  const kept = keptCars(Object.fromEntries(dated) as Record<CarId, Car>, now);
+  // Rejects when the storage is full: https://developer.chrome.com/docs/extensions/reference/api/storage
+  await chrome.storage.local.set({ ...others, cars: kept });
+  return kept;
+}
+
+interface Name {
+  make: string;
+  model: string;
+}
+
+const mostSeenModels = 500;
+
+/** The same for two names that differ only in case and spacing, and '' for what isn't a name. */
+function nameKey(entry: unknown): string {
+  const { make, model } = fieldsOf(entry);
+  return isText(make) && isText(model) ? JSON.stringify([asWords(make), asWords(model)]) : '';
+}
+
+/** `seenModels` with these names first, each once, or null when that's what is stored. */
+function withNames(stored: unknown, names: Name[]): unknown[] | null {
+  const entries = listOf(stored);
+  const before = new Map(entries.map((entry) => [nameKey(entry), entry]));
+  const first = new Map<string, unknown>();
+  for (const name of names) {
+    const key = nameKey(name);
+    if (!first.has(key)) first.set(key, { ...fieldsOf(before.get(key)), ...name });
+  }
+  const others = entries.filter((entry) => !first.has(nameKey(entry)));
+  const next = [...first.values(), ...others].slice(0, mostSeenModels);
+  return JSON.stringify(next) === JSON.stringify(entries) ? null : next;
+}
+
+/**
+ * For the worker, with what the cards on a page said. Merges the cars of saved models into `cars`, keeps only the
+ * names of the others, and notes the troubles that the shortlist tells of, each with when it began. Returns the ids
+ * of the cars of saved models, those models, and all the cars then stored.
+ */
+export async function saveCards(cards: SeenCar[], unreadable: number, now: number) {
+  const found = await chrome.storage.local.get(['models', 'cars', 'seenModels', 'readTrouble']);
+  const models = parseModels(found.models);
+  const cars = { ...fieldsOf(found.cars) };
+  const ids = new Set<CarId>();
+  const names: Name[] = [];
+  for (const card of cards) {
+    const { id, make, model } = card;
+    if (!matchModel(card, models)) {
+      names.push({ make, model });
+      continue;
+    }
+    const before = parseCar(id, cars[id]) ?? undefined;
+    cars[id] = { ...fieldsOf(cars[id]), ...mergeCar(before, card, now) };
+    ids.add(id);
+  }
+
+  const items: Record<string, unknown> = {};
+  const seenModels = withNames(found.seenModels, names);
+  if (seenModels) items.seenModels = seenModels;
+
+  const trouble = fieldsOf(found.readTrouble);
+  const cardsSince = timeOrNull(trouble.cardsSince);
+  const savingSince = timeOrNull(trouble.savingSince);
+  const changes = {
+    ...(cards.length > 0 && cardsSince !== null && { cardsSince: null }),
+    ...(cards.length === 0 && unreadable > 0 && cardsSince === null && { cardsSince: now }),
+    ...(ids.size > 0 && savingSince !== null && { savingSince: null }),
+  };
+  if (Object.keys(changes).length > 0) items.readTrouble = { ...trouble, ...changes };
+
+  if (ids.size === 0) {
+    if (Object.keys(items).length > 0) await chrome.storage.local.set(items);
+    return { ids: [], models, cars: {} };
+  }
+  try {
+    return { ids: [...ids], models, cars: parseCars(await writeCars(cars, items, now)) };
+  } catch (error) {
+    // This much smaller write may still work, so that the shortlist can say since when.
+    const since = savingSince ?? now;
+    await chrome.storage.local.set({
+      readTrouble: { ...trouble, ...changes, savingSince: since },
+    });
+    throw error;
+  }
+}
+
 /** The stored cars that match a saved model, each as it is in storage. */
 function carsOfModels(stored: unknown, models: SavedModel[]): Record<string, unknown> {
   return Object.fromEntries(
@@ -119,10 +277,8 @@ export async function saveModel(model: SavedModel): Promise<boolean> {
   const moved =
     old !== undefined &&
     (asWords(old.make) !== asWords(model.make) || asWords(old.model) !== asWords(model.model));
-  await chrome.storage.local.set({
-    models: next,
-    ...(moved && { cars: carsOfModels(cars, parseModels(next)) }),
-  });
+  if (moved) await writeCars(carsOfModels(cars, parseModels(next)), { models: next }, Date.now());
+  else await chrome.storage.local.set({ models: next });
   return true;
 }
 
@@ -133,5 +289,5 @@ export async function removeModel(id: string): Promise<void> {
   const left = entries.filter((entry) => fieldsOf(entry).id !== id);
   // Not there, such as when the message comes a second time.
   if (left.length === entries.length) return;
-  await chrome.storage.local.set({ models: left, cars: carsOfModels(cars, parseModels(left)) });
+  await writeCars(carsOfModels(cars, parseModels(left)), { models: left }, Date.now());
 }
