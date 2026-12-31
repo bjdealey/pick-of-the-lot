@@ -175,6 +175,31 @@ test("updates when a gone car was last seen, but doesn't bring it back or label 
   });
 });
 
+/** A car that has gone, that the user removed, and whose car page was read, last seen this long ago. */
+const removed = (ago: number) =>
+  stored(1, {
+    options: lines,
+    firstSeenAt: now - 60 * day,
+    lastSeenAt: now - ago,
+    readAt: now - ago,
+    goneAt: now - ago,
+    removedByUser: true,
+    later: 1,
+  });
+
+test('stores a car not seen for 30 days as a new one, before any write has deleted it', async () => {
+  store = { models: [x5], cars: byId(removed(30 * day)) };
+  expect(await seen([card(1)])).toEqual(labelled({ [uuid(1)]: [{ kind: 'unread' }] }));
+  expect(store.cars).toEqual(byId(stored(1)));
+});
+
+test('keeps what is stored for a car seen just under 30 days ago', async () => {
+  const before = removed(30 * day - 1);
+  store = { models: [x5], cars: byId(before) };
+  expect(await seen([card(1)])).toEqual(labelled({ [uuid(1)]: [] }));
+  expect(store.cars).toEqual(byId({ ...before, lastSeenAt: now }));
+});
+
 test('keeps only the make and model of other cars', async () => {
   store.models = [x5];
   expect(await seen([other('Audi', 'A4 SALOON'), other('BMW', 'X50')])).toEqual(labelled({}));

@@ -7,6 +7,7 @@ import {
   mergeCar,
   modelLimits,
   normalise,
+  seenLately,
   type Car,
   type CarId,
   type MustHave,
@@ -196,6 +197,12 @@ function withNames(stored: unknown, names: Name[]): unknown[] | null {
   return JSON.stringify(next) === JSON.stringify(entries) ? null : next;
 }
 
+/** What is stored for a car that is seen now: nothing for one unseen for 30 days, which is a new car. */
+function storedEntry(stored: unknown, now: number): Record<string, unknown> {
+  const entry = fieldsOf(stored);
+  return isFiniteNumber(entry.lastSeenAt) && seenLately(entry.lastSeenAt, now) ? entry : {};
+}
+
 /**
  * For the worker, with what the cards on a page said. Merges the cars of saved models into `cars`, keeps only the
  * names of the others, and notes the troubles that the shortlist tells of, each with when it began. Returns the ids
@@ -213,8 +220,8 @@ export async function saveCards(cards: SeenCar[], unreadable: number, now: numbe
       names.push({ make, model });
       continue;
     }
-    const before = parseCar(id, cars[id]) ?? undefined;
-    cars[id] = { ...fieldsOf(cars[id]), ...mergeCar(before, card, now) };
+    const entry = storedEntry(cars[id], now);
+    cars[id] = { ...entry, ...mergeCar(parseCar(id, entry) ?? undefined, card, now) };
     ids.add(id);
   }
 
