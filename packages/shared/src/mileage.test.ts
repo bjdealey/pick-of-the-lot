@@ -62,7 +62,7 @@ describe('judgeMileage', () => {
       kind: 'judged',
       perYear: 10_001,
       band: 'high',
-      points: expect.closeTo(0.004),
+      points: expect.closeTo(0.004, 6),
     });
   });
 
@@ -75,12 +75,12 @@ describe('judgeMileage', () => {
       kind: 'judged',
       perYear: 15_001,
       band: 'heavy',
-      points: expect.closeTo(20.004),
+      points: expect.closeTo(20.004, 6),
     });
   });
 
   it('takes 40 off at 5,000 miles a year over heavy, and never more', () => {
-    expect(judged(79_996)).toMatchObject({ points: expect.closeTo(39.996) });
+    expect(judged(79_996)).toMatchObject({ points: expect.closeTo(39.996, 6) });
     expect(judged(80_000)).toMatchObject({ band: 'heavy', points: 40 });
     expect(judged(200_000)).toMatchObject({ band: 'heavy', points: 40 });
   });
