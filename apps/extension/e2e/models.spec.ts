@@ -1,5 +1,7 @@
-import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './factory/extension.ts';
+import { expect, test, type Extension } from './factory/extension.ts';
+
+type Page = Awaited<ReturnType<Extension['open']>>;
+type Locator = ReturnType<Page['getByRole']>;
 
 // The settings page is the extension's own, so this flow needs no sample of the site.
 
@@ -69,6 +71,14 @@ test('adds, edits and removes a model by keyboard @smoke', async ({ extension })
   await settings.keyboard.press('Enter');
   await expect(button('Edit BMW X5')).toBeFocused();
   await expect(form).toHaveAccessibleName('Add a model');
+
+  // Edit, ask to remove the same model, then cancel the edit: the question closes.
+  await settings.keyboard.press('Enter');
+  await tabTo(settings, button('Remove BMW X5'));
+  await settings.keyboard.press('Enter');
+  await tabTo(settings, button('Cancel editing'));
+  await settings.keyboard.press('Enter');
+  await expect(button('Edit BMW X5')).toBeFocused();
 
   await settings.keyboard.press('Enter');
   await settings.keyboard.press('Tab');

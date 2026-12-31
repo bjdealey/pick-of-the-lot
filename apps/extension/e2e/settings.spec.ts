@@ -1,5 +1,6 @@
-import type { Page } from '@playwright/test';
-import { expect, test } from './factory/extension.ts';
+import { expect, test, type Extension } from './factory/extension.ts';
+
+type Page = Awaited<ReturnType<Extension['open']>>;
 
 const mileageStatus = (settings: Page) =>
   settings.getByRole('form', { name: 'Mileage' }).getByRole('status');

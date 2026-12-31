@@ -322,6 +322,51 @@ test('empties the form when the model being edited is removed', async () => {
   expect(model().value).toBe('');
 });
 
+// The question takes the place of the row's Edit button, which is where the focus goes next.
+test.each([
+  ['1 model', [x5]],
+  ['10 models, which hide the form', ten],
+])(
+  'closes the question when editing that model is cancelled, with %s',
+  async (_, models: SavedModel[]) => {
+    const { model: name } = models[0]!;
+    stored = { models };
+    await setUp(document);
+    button(`Edit BMW ${name}`).click();
+    button(`Remove BMW ${name}`).click();
+    cancelEditing().click();
+    expect(byId('models').querySelector('[role="group"]')).toBeNull();
+    expect(document.activeElement).toBe(button(`Edit BMW ${name}`));
+    expect(sendMessage).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  ['1 model', [x5]],
+  ['10 models, which hide the form', ten],
+])('closes the question when that model is saved, with %s', async (_, models: SavedModel[]) => {
+  const { model: name } = models[0]!;
+  stored = { models };
+  await setUp(document);
+  button(`Edit BMW ${name}`).click();
+  button(`Remove BMW ${name}`).click();
+  type(model(), 'Z4');
+  submit().click();
+  await says('Saved.');
+  expect(byId('models').querySelector('[role="group"]')).toBeNull();
+  expect(document.activeElement).toBe(button('Edit BMW Z4'));
+});
+
+test('leaves the question about another model open when editing is cancelled', async () => {
+  stored = { models: [x5, a4] };
+  await setUp(document);
+  button('Edit BMW X5').click();
+  button('Remove Audi A4').click();
+  cancelEditing().click();
+  expect(byId('models').querySelector('[role="group"]')).not.toBeNull();
+  expect(document.activeElement).toBe(button('Edit BMW X5'));
+});
+
 test('takes no eleventh model, and says so', async () => {
   stored = { models: ten.slice(1) };
   await setUp(document);

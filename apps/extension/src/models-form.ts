@@ -120,6 +120,8 @@ export async function setUp(page: Document): Promise<void> {
 
   /** Empties the form, which then adds a model. */
   function reset(): void {
+    // A question about the model that was in the form closes, so that its row has its Edit button to go to.
+    if (removing === editing) removing = undefined;
     editing = undefined;
     make.value = '';
     model.value = '';
