@@ -1,0 +1,85 @@
+/** The contracts in spec/interfaces.md. Stored ones only ever gain fields. */
+
+export type CarId = string; // a lower-case UUID, checked
+
+export interface Car {
+  id: CarId;
+  make: string;
+  model: string;
+  variant: string;
+  year: number | null;
+  mileage: number | null;
+  price: number; // pounds
+  priceExcludesVat: boolean; // false until a data block says otherwise
+  registeredOn: string | null; // YYYY-MM-DD
+  dealer: string;
+  exDemo: boolean;
+  reserved: boolean;
+  options: string[] | null; // null: the car page hasn't been read
+  firstSeenAt: number; // ms since 1970, as all times here
+  lastSeenAt: number;
+  readAt: number | null;
+  goneAt: number | null; // cleared only by a later good read of its car page
+  removedByUser: boolean;
+}
+
+/** What one page says about a car. What the page doesn't have is left out, never null. */
+export type SeenCar = Pick<Car, 'id' | 'make' | 'model' | 'price'> & {
+  [
+    Field in
+      | 'variant'
+      | 'year'
+      | 'mileage'
+      | 'priceExcludesVat'
+      | 'registeredOn'
+      | 'dealer'
+      | 'exDemo'
+      | 'reserved'
+      | 'options'
+  ]?: NonNullable<Car[Field]>;
+};
+
+export interface MustHave {
+  name: string;
+  wordings: string[]; // the first is the name
+}
+
+export interface SavedModel {
+  id: string; // crypto.randomUUID()
+  make: string;
+  model: string;
+  mustHaves: MustHave[];
+}
+
+export interface Settings {
+  normalMiles: number;
+  heavyMiles: number;
+}
+
+export type Label =
+  | { kind: 'missing' | 'not-listed'; name: string; more: number }
+  | { kind: 'heavy-miles' | 'high-miles' | 'pricey' | 'good-price' | 'unread' | 'looks-good' };
+
+export type MustHaveState = 'listed' | 'missing' | 'not-listed' | 'unread';
+
+export interface Judgement {
+  score: number; // 0 to 100, not rounded
+  read: boolean; // its car page has been read
+  hidden: boolean;
+  mustHaves: { name: string; state: MustHaveState }[];
+  mileage:
+    | { kind: 'judged'; perYear: number; band: 'normal' | 'high' | 'heavy'; points: number }
+    | { kind: 'no-mileage' | 'no-age' };
+  price:
+    | {
+        kind: 'compared';
+        diff: number;
+        pounds: number;
+        similar: number;
+        anyVersion: boolean;
+        points: number;
+      }
+    | { kind: 'too-few'; similar: number }
+    | { kind: 'excludes-vat' }
+    | { kind: 'no-facts' }; // no mileage or no age
+}
