@@ -72,6 +72,18 @@ without having to search.
 - A plain request for a vehicle page returned HTML with its mileage and options.
 - `/api/*` was not tried.
 
+## Decided while writing the spec (2026-12-31)
+
+Later the same day, Sytner's security service blocked a plain request for `robots.txt`. The user then chose:
+
+- **Browse first.** V1 reads the Sytner pages that the user opens, and ranks and labels those cars. A car's options are
+  known only once its page has been opened.
+- **Automatic checks and alerts are built, but off** until the user confirms in settings that Sytner has given
+  permission. Until then the extension requests nothing from Sytner by itself.
+- The user saves a results page and a car's page by hand, to show their structure. Those files never go in the repo.
+
+Where this differs from what is above, this wins.
+
 ## Out of scope
 
 Other car sites, new cars, finance deals, judging condition from photos, reserving or enquiring for the user, use by
