@@ -259,7 +259,6 @@ describe('the order of a list of cars', () => {
       return taken;
     });
 
-    console.log('TIMES', times.map(Math.round).join(' '));
     expect(Math.min(...times)).toBeLessThan(200);
   });
 });
