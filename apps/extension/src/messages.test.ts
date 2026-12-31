@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { Answer } from '@pick-of-the-lot/shared';
 import { onMessage } from './messages.ts';
-import { listener, type Handlers } from './router.ts';
+import { listener, type Handler, type Handlers } from './router.ts';
 
 const own = 'chrome-extension://ourid/';
 const page = { id: 'ourid', url: `${own}settings.html` };
@@ -120,16 +120,17 @@ test.each<[string, chrome.runtime.MessageSender]>([
   expect(set).not.toHaveBeenCalled();
 });
 
-/** A content message, which adds to a stored list: a read and then a write. */
+/** Adds to a stored list: a read and then a write. */
+const append: Handler['handle'] = async ({ item }) => {
+  const { list } = await chrome.storage.local.get('list');
+  await chrome.storage.local.set({ list: [...((list as unknown[]) ?? []), item] });
+  return { ok: true, value: null };
+};
+
+/** Two message types that write the same key, one from the content script and one from a page. */
 const adds: Handlers = {
-  add: {
-    from: 'content',
-    async handle({ item }) {
-      const { list } = await chrome.storage.local.get('list');
-      await chrome.storage.local.set({ list: [...((list as unknown[]) ?? []), item] });
-      return { ok: true, value: null };
-    },
-  },
+  add: { from: 'content', handle: append },
+  'add-from-page': { from: 'page', handle: append },
 };
 
 test('takes a content message from a tab on the site', async () => {
@@ -163,7 +164,13 @@ test('does two writes at once one after the other, and loses neither', async () 
 });
 
 test('puts writes of different messages in one line', async () => {
-  await Promise.all([send(save), send(save)]);
+  const take = listener(adds);
+  const answers = await Promise.all([
+    send({ type: 'add', item: 'a' }, content, take),
+    send({ type: 'add-from-page', item: 'b' }, page, take),
+  ]);
+  expect(answers).toEqual([done, done]);
+  expect(store.list).toEqual(['a', 'b']);
   expect(calls).toEqual(['get', 'set', 'get', 'set']);
 });
 
