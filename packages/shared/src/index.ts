@@ -18,5 +18,6 @@ export * from './merge.ts';
 export * from './mileage.ts';
 export * from './models.ts';
 export * from './options.ts';
+export * from './price.ts';
 export * from './starter-wordings.ts';
 export * from './types.ts';

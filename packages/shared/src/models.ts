@@ -1,7 +1,7 @@
 import type { SavedModel } from './types.ts';
 
 /** Lower-cased, with single spaces between the words and none around them. */
-const asWords = (text: string) => text.toLowerCase().trim().split(/\s+/).join(' ');
+export const asWords = (text: string) => text.toLowerCase().trim().split(/\s+/).join(' ');
 
 /**
  * The saved model that a car belongs to, or null. The make is equal, and the model is the saved
