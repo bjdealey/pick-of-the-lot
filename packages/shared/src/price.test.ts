@@ -180,6 +180,18 @@ describe('the expected price', () => {
     const others = priced(9_000, 100_000, 21_000, 30_000, 8_000, 25_000);
     expect(heldAgainst(car(), others)).toBeCloseTo(23_000, 2);
   });
+
+  it('is the same middle price as sorting finds, whatever their number and order', () => {
+    let seed = 1;
+    const next = () => (seed = (seed * 48_271) % 2_147_483_647);
+    for (let count = 5; count <= 60; count += 1) {
+      // Few different prices in one half of the lists, so that many are equal.
+      const prices = Array.from({ length: count }, () => 10_000 + (next() % (count % 2 ? 4 : 900)));
+      const sorted = [...prices].sort((a, b) => a - b);
+      const middle = ((sorted[(count - 1) >> 1] ?? 0) + (sorted[count >> 1] ?? 0)) / 2;
+      expect(heldAgainst(car(), priced(...prices))).toBeCloseTo(middle, 2);
+    }
+  });
 });
 
 describe('the allowance for spec', () => {

@@ -2,7 +2,7 @@
 import { fullSpecLines, priceRules } from './constants.ts';
 import { ageInYears } from './mileage.ts';
 import { asWords } from './models.ts';
-import type { Car, Judgement } from './types.ts';
+import type { Car, CarId, Judgement } from './types.ts';
 
 const msPerDay = 24 * 60 * 60 * 1000;
 
@@ -31,15 +31,42 @@ function factsOf(car: Car, now: number): Facts | null {
 
 const clamp = (x: number, low: number, high: number) => Math.min(high, Math.max(low, x));
 
-/** The middle number, or halfway between the two middle ones. */
-function median(numbers: readonly number[]): number {
-  const sorted = [...numbers].sort((a, b) => a - b);
-  const half = sorted.length >> 1;
-  const upper = sorted[half] as number;
-  return sorted.length % 2 ? upper : ((sorted[half - 1] as number) + upper) / 2;
+/**
+ * The number that belongs at place `k` in order. It moves them so that none before it is bigger,
+ * which takes much less time than sorting them all (Hoare's selection).
+ */
+function select(numbers: Float64Array, k: number): number {
+  let low = 0;
+  let high = numbers.length - 1;
+  while (low < high) {
+    const pivot = numbers[(low + high) >> 1] as number;
+    let left = low;
+    let right = high;
+    while (left <= right) {
+      while ((numbers[left] as number) < pivot) left += 1;
+      while ((numbers[right] as number) > pivot) right -= 1;
+      if (left <= right) {
+        const swapped = numbers[left] as number;
+        numbers[left++] = numbers[right] as number;
+        numbers[right--] = swapped;
+      }
+    }
+    if (k <= right) high = right;
+    else if (k >= left) low = left;
+    else break;
+  }
+  return numbers[k] as number;
 }
 
-const sameWords = (a: string, b: string) => a === b || asWords(a) === asWords(b);
+/** The middle number, or halfway between the two middle ones. It reorders them. */
+function median(numbers: Float64Array): number {
+  const half = numbers.length >> 1;
+  const upper = select(numbers, half);
+  if (numbers.length % 2) return upper;
+  let lower = -Infinity;
+  for (let i = 0; i < half; i += 1) lower = Math.max(lower, numbers[i] as number);
+  return (lower + upper) / 2;
+}
 
 /** The similar car's price, moved to this car's mileage and age. */
 function adjustedPrice(car: Facts, similar: Facts): number {
@@ -53,9 +80,13 @@ function adjustedPrice(car: Facts, similar: Facts): number {
 /** How much more than expected is fair for having more option lines than the similar cars. */
 function specAllowance(car: Facts, similar: readonly Facts[]): number {
   const { allowancePerOptionLine, maxAllowance, minSimilarForAllowance } = priceRules;
-  const theirs = similar.flatMap(({ lines }) => (lines === null ? [] : [lines]));
-  if (car.lines === null || theirs.length < minSimilarForAllowance) return 0;
-  return clamp(allowancePerOptionLine * (car.lines - median(theirs)), 0, maxAllowance);
+  if (car.lines === null) return 0;
+  const theirs = new Float64Array(similar.length);
+  let full = 0;
+  for (const { lines } of similar) if (lines !== null) theirs[full++] = lines;
+  if (full < minSimilarForAllowance) return 0;
+  const more = car.lines - median(theirs.subarray(0, full));
+  return clamp(allowancePerOptionLine * more, 0, maxAllowance);
 }
 
 /** The points to add for a difference: under 0 for a price above the expected one. */
@@ -66,44 +97,67 @@ function pointsFor(diff: number): number {
     : Math.min(maxBonus, pointsPerDiffBelow * Math.abs(diff));
 }
 
+/** A stored car that others can be compared with. */
+interface Comparable extends Facts {
+  id: CarId;
+}
+
+/** The same for two cars of one make and full model, or of one variant of it too. */
+const kindOf = (...words: string[]) => JSON.stringify(words.map(asWords));
+
+/** The stored cars that may be compared with, listed by full model and again by variant. */
+function comparablesByKind(all: readonly Car[], now: number): Map<string, Comparable[]> {
+  const seenSince = now - priceRules.seenWithinDays * msPerDay;
+  const byKind = new Map<string, Comparable[]>();
+  for (const car of all) {
+    if (car.goneAt !== null || car.priceExcludesVat || car.lastSeenAt < seenSince) continue;
+    const facts = factsOf(car, now);
+    if (!facts) continue;
+    const comparable = { id: car.id, ...facts };
+    for (const kind of [kindOf(car.make, car.model), kindOf(car.make, car.model, car.variant)]) {
+      const cars = byKind.get(kind);
+      if (cars) cars.push(comparable);
+      else byKind.set(kind, [comparable]);
+    }
+  }
+  return byKind;
+}
+
+/** comparePrice, ready for many cars: the stored cars are gone through once, not once for each. */
+export function priceComparer(all: readonly Car[], now: number): (car: Car) => Judgement['price'] {
+  const byKind = comparablesByKind(all, now);
+  return (car) => {
+    if (car.priceExcludesVat) return { kind: 'excludes-vat' };
+    const facts = factsOf(car, now);
+    if (!facts) return { kind: 'no-facts' };
+
+    const { minSimilar, poundsRoundedTo } = priceRules;
+    const others = (kind: string) => (byKind.get(kind) ?? []).filter(({ id }) => id !== car.id);
+    // A variant that isn't known can't be said to be the same as another.
+    const ofVariant = asWords(car.variant) ? others(kindOf(car.make, car.model, car.variant)) : [];
+    const anyVersion = ofVariant.length < minSimilar;
+    const similar = anyVersion ? others(kindOf(car.make, car.model)) : ofVariant;
+    if (similar.length < minSimilar) return { kind: 'too-few', similar: similar.length };
+
+    const adjusted = new Float64Array(similar.length);
+    similar.forEach((other, i) => (adjusted[i] = adjustedPrice(facts, other)));
+    const expected = median(adjusted);
+    const allowed = expected * (1 + specAllowance(facts, similar));
+    // Rounded so that a price exactly 5% out doesn't come to a hair more.
+    const diff = Math.round((car.price / allowed - 1) * 1e9) / 1e9;
+    return {
+      kind: 'compared',
+      diff,
+      // Adding 0 turns -0 into 0.
+      pounds: Math.round((car.price - allowed) / poundsRoundedTo) * poundsRoundedTo + 0,
+      similar: similar.length,
+      anyVersion,
+      points: pointsFor(diff),
+    };
+  };
+}
+
 /** How the car's price compares with the similar ones among all the stored cars. */
 export function comparePrice(car: Car, all: readonly Car[], now: number): Judgement['price'] {
-  if (car.priceExcludesVat) return { kind: 'excludes-vat' };
-  const facts = factsOf(car, now);
-  if (!facts) return { kind: 'no-facts' };
-
-  const { seenWithinDays, minSimilar, poundsRoundedTo } = priceRules;
-  const seenSince = now - seenWithinDays * msPerDay;
-  const ofModel = all.flatMap((other) => {
-    const usable =
-      other.id !== car.id &&
-      other.goneAt === null &&
-      !other.priceExcludesVat &&
-      other.lastSeenAt >= seenSince &&
-      sameWords(other.make, car.make) &&
-      sameWords(other.model, car.model);
-    const theirs = usable ? factsOf(other, now) : null;
-    return theirs ? [{ variant: other.variant, facts: theirs }] : [];
-  });
-  // A variant that isn't known can't be said to be the same as another.
-  const ofVariant = car.variant
-    ? ofModel.filter(({ variant }) => sameWords(variant, car.variant))
-    : [];
-  const anyVersion = ofVariant.length < minSimilar;
-  const similar = (anyVersion ? ofModel : ofVariant).map((other) => other.facts);
-  if (similar.length < minSimilar) return { kind: 'too-few', similar: similar.length };
-
-  const expected = median(similar.map((other) => adjustedPrice(facts, other)));
-  const allowed = expected * (1 + specAllowance(facts, similar));
-  // Rounded so that a price exactly 5% out doesn't come to a hair more.
-  const diff = Math.round((car.price / allowed - 1) * 1e9) / 1e9;
-  return {
-    kind: 'compared',
-    diff,
-    // Adding 0 turns -0 into 0.
-    pounds: Math.round((car.price - allowed) / poundsRoundedTo) * poundsRoundedTo + 0,
-    similar: similar.length,
-    anyVersion,
-    points: pointsFor(diff),
-  };
+  return priceComparer(all, now)(car);
 }
