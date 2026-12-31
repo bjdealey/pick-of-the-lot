@@ -1,4 +1,8 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './factory/extension.ts';
+
+const mileageStatus = (settings: Page) =>
+  settings.getByRole('form', { name: 'Mileage' }).getByRole('status');
 
 test('keeps new mileage numbers after a reload @smoke', async ({ extension }) => {
   const settings = await extension.open('settings.html');
@@ -19,7 +23,7 @@ test('keeps new mileage numbers after a reload @smoke', async ({ extension }) =>
   await settings.keyboard.press('Tab');
   await expect(settings.getByRole('button', { name: 'Save' })).toBeFocused();
   await settings.keyboard.press('Enter');
-  await expect(settings.getByRole('status')).toHaveText('Saved.');
+  await expect(mileageStatus(settings)).toHaveText('Saved.');
 
   await settings.reload();
   await expect(normal).toHaveValue('8000');
@@ -34,7 +38,7 @@ test('does not save numbers that can not be right, and says why', async ({ exten
 
   await normal.fill('999');
   await normal.press('Enter');
-  await expect(settings.getByRole('status')).toHaveText('Not saved.');
+  await expect(mileageStatus(settings)).toHaveText('Not saved.');
   await expect(normal).toHaveAccessibleDescription('Enter a number from 1,000 to 50,000.');
   await expect(normal).toHaveAttribute('aria-invalid', 'true');
 

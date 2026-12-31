@@ -80,6 +80,23 @@ export function parseModels(stored: unknown): SavedModel[] {
     .filter((model) => model !== null);
 }
 
+/** A make and a model that were seen on a card. */
+export type SeenModel = Pick<SavedModel, 'make' | 'model'>;
+
+/** The seen makes and models in what was stored, whatever that is. */
+export function parseSeenModels(stored: unknown): SeenModel[] {
+  return listOf(stored).flatMap((entry) => {
+    const { make, model } = fieldsOf(entry);
+    return isText(make) && isText(model) ? [{ make, model }] : [];
+  });
+}
+
+/** The saved models, and the makes and models to suggest. */
+export async function readModels(): Promise<{ models: SavedModel[]; seen: SeenModel[] }> {
+  const { models, seenModels } = await chrome.storage.local.get(['models', 'seenModels']);
+  return { models: parseModels(models), seen: parseSeenModels(seenModels) };
+}
+
 /** The model to store: over what was stored for it and for each of its must-haves. */
 function overStored(model: SavedModel, stored: unknown) {
   const before = fieldsOf(stored);
