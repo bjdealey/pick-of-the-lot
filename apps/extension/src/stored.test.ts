@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { parseSettings, readSettings, saveSettings } from './stored.ts';
+import { parseModels, parseSettings, readSettings, saveSettings } from './stored.ts';
 
 const get = vi.fn();
 const set = vi.fn();
@@ -80,4 +80,54 @@ test.each([undefined, 'x', [1, 2]])('writes over %j', async (stored) => {
   get.mockResolvedValue({ settings: stored });
   await saveSettings({ normalMiles: 8_000, heavyMiles: 20_000 });
   expect(set).toHaveBeenCalledWith({ settings: { normalMiles: 8_000, heavyMiles: 20_000 } });
+});
+
+const towbar = { name: 'Towbar', wordings: ['Towbar', 'Tow bar'] };
+const x5 = { id: 'x5', make: 'BMW', model: 'X5', mustHaves: [towbar] };
+const a4 = { id: 'a4', make: 'Audi', model: 'A4', mustHaves: [] };
+
+test.each([undefined, null, 'x', 5, {}, []])('has no models when %j is stored', (stored) => {
+  expect(parseModels(stored)).toEqual([]);
+});
+
+test.each([
+  null,
+  'x',
+  {},
+  { ...x5, id: '' },
+  { ...x5, id: 5 },
+  { ...x5, make: ' ' },
+  { ...x5, make: undefined },
+  { ...x5, model: '' },
+  { ...x5, model: ['X5'] },
+])('drops the broken model %j, and keeps the others', (broken) => {
+  expect(parseModels([x5, broken, a4])).toEqual([x5, a4]);
+});
+
+test.each([undefined, 'x', {}])('takes a model whose must-haves are %j', (mustHaves) => {
+  expect(parseModels([{ ...a4, mustHaves }])).toEqual([a4]);
+});
+
+test.each([null, 'Towbar', {}, { wordings: ['Towbar'] }, { name: ' - ', wordings: [' - '] }])(
+  'drops the broken must-have %j, and keeps the others',
+  (broken) => {
+    expect(parseModels([{ ...x5, mustHaves: [broken, towbar] }])).toEqual([x5]);
+  },
+);
+
+test.each([
+  [undefined, ['Towbar']],
+  ['Tow bar', ['Towbar']],
+  [[], ['Towbar']],
+  [['Towbar', 5, '', null, 'Tow bar'], towbar.wordings],
+  [['Tow bar'], towbar.wordings],
+  [['Tow bar', 'Towbar'], towbar.wordings],
+])('keeps the good wordings of %j, the name first', (wordings, kept) => {
+  const [model] = parseModels([{ ...x5, mustHaves: [{ name: 'Towbar', wordings }] }]);
+  expect(model?.mustHaves).toEqual([{ name: 'Towbar', wordings: kept }]);
+});
+
+test('leaves out of a model what another version added', () => {
+  const stored = { ...x5, later: 1, mustHaves: [{ ...towbar, weight: 2 }] };
+  expect(parseModels([stored])).toEqual([x5]);
 });

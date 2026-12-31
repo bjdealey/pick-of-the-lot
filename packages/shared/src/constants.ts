@@ -41,3 +41,6 @@ export const scoreRules = {
 
 /** How many different option lines make a list full enough to tell what's missing. */
 export const fullSpecLines = 15;
+
+/** The most models the user can follow, must-haves a model can have, and wordings a must-have can have. */
+export const modelLimits = { models: 10, mustHaves: 20, wordings: 10 } as const;
