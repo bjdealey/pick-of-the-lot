@@ -43,6 +43,10 @@ describe('listsMustHave', () => {
     expect(listsMustHave(lines, mustHave('heated seats'))).toBe(false);
   });
 
+  it('takes a line with a line break in it as one line', () => {
+    expect(listsMustHave(['Heated\nfront seats'], mustHave('heated seats'))).toBe(true);
+  });
+
   it('matches whole words only', () => {
     expect(listsMustHave(['Preheated seats'], mustHave('heated seats'))).toBe(false);
     expect(listsMustHave(['Heated seatbelts'], mustHave('heated seats'))).toBe(false);
