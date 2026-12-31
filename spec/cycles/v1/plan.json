@@ -1,0 +1,992 @@
+{
+  "issues": [
+    {
+      "key": "remove-badge",
+      "title": "Take the template's title badge off the site",
+      "goal": "A Sytner page that the user opens looks untouched, because the template's title badge is gone.",
+      "acceptance": [
+        "badge.ts and its test are deleted, and the commit message says that the spec removes the template's badge",
+        "content.spec.ts opens the plain sample page and finds nothing that the extension added to it",
+        "settings.spec.ts still proves that the setting survives a reload, without looking for the badge",
+        "content.ts reads no storage, and pnpm build and check-package.mjs pass"
+      ],
+      "verify": "pnpm build && pnpm e2e -- content.spec",
+      "likelyFiles": [
+        "apps/extension/src/content.ts",
+        "apps/extension/src/badge.ts",
+        "apps/extension/src/badge.test.ts",
+        "apps/extension/e2e/content.spec.ts",
+        "apps/extension/e2e/settings.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#project-structure",
+      "dependsOn": [],
+      "risk": "low",
+      "riskReason": "removes one small element and its test",
+      "areas": ["extension"]
+    },
+    {
+      "key": "option-wordings",
+      "title": "Match a must-have's wordings against option lines",
+      "goal": "Given a car's option lines and a must-have, shared code says whether one line has all the words of one wording.",
+      "acceptance": [
+        "types.ts exports the types under 'Types' in spec/interfaces.md, and SeenCar, with the names and fields given there",
+        "Text is lower-cased, stripped of accents, and everything but letters and digits becomes a space; a wording matches when all its words are whole words of one line, in any order",
+        "Words spread over two lines don't match, and 'heated seats' doesn't match 'preheated seats'",
+        "Equal lines after normalising count once, and 15 different lines make a full spec list while 14 don't",
+        "Each of the nine starter must-haves in the spec gives exactly the wordings listed for it, with the name it's looked up by ignoring case"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/options.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/types.ts",
+        "packages/shared/src/options.ts",
+        "packages/shared/src/options.test.ts",
+        "packages/shared/src/starter-wordings.ts",
+        "packages/shared/src/index.ts"
+      ],
+      "spec": "spec/SPEC.md#s2-set-must-haves-for-a-model",
+      "dependsOn": [],
+      "risk": "low",
+      "riskReason": "pure logic with its own tests",
+      "areas": ["shared"]
+    },
+    {
+      "key": "worker-messages",
+      "title": "Save the mileage numbers through the worker, the only writer",
+      "goal": "A save-settings message from one of the extension's pages is checked, stored and answered by the worker, on a path that later messages reuse.",
+      "acceptance": [
+        "save-settings stores whole numbers from 1,000 to 50,000 with normal below heavy, and answers 'invalid' for anything else without writing",
+        "A message is refused when sender.id isn't the extension's, or when it's for the extension's pages and sender.url isn't one of them; content messages are taken only from a tab on https://www.sytner.co.uk",
+        "Two writes at once happen one after another, and neither is lost; a write that fails answers 'storage'",
+        "The settings parser takes any value, falls back to 10,000 and 15,000 field by field, and a write keeps the fields it doesn't know",
+        "Each topic's handler file exports a map from message type to handler, and messages.ts only joins the maps"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/messages.test.ts apps/extension/src/stored.test.ts",
+      "likelyFiles": [
+        "apps/extension/src/worker.ts",
+        "apps/extension/src/messages.ts",
+        "apps/extension/src/messages.test.ts",
+        "apps/extension/src/stored.ts",
+        "apps/extension/src/stored.test.ts"
+      ],
+      "spec": "spec/interfaces.md#messages-to-the-worker",
+      "dependsOn": ["remove-badge", "option-wordings"],
+      "risk": "high",
+      "riskReason": "decides whose messages may write, and changes what is saved",
+      "areas": ["extension"]
+    },
+    {
+      "key": "mileage-settings",
+      "title": "Change the mileage numbers in Settings",
+      "goal": "The user changes normal and heavy miles a year in Settings, and the numbers are still there after a reload.",
+      "acceptance": [
+        "Settings shows 'Normal miles a year' and 'Heavy miles a year', with 10,000 and 15,000 when nothing is saved",
+        "A number that isn't whole, is outside 1,000 to 50,000, or makes normal not below heavy isn't saved, and its field says why in text tied to the field",
+        "When the worker answers 'storage', the page says \"Couldn't save. Nothing was changed.\" and keeps what was typed",
+        "The template's 'Show the title on the page' box and its stored setting are gone",
+        "The flow finds the fields by label, saves with the keyboard, reloads and sees the new numbers"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/settings-form.test.ts && pnpm build && pnpm e2e -- settings.spec",
+      "likelyFiles": [
+        "apps/extension/src/settings.html",
+        "apps/extension/src/settings-form.ts",
+        "apps/extension/src/settings-form.test.ts",
+        "apps/extension/src/stored.ts",
+        "apps/extension/e2e/settings.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s7-change-the-mileage-numbers",
+      "dependsOn": ["worker-messages"],
+      "risk": "high",
+      "riskReason": "changes what is saved: the template's setting goes",
+      "areas": ["extension"]
+    },
+    {
+      "key": "car-page-block",
+      "title": "Read a car from its page's data block",
+      "goal": "parseCarPage turns a car page's data block into the car's facts and options, or says why it can't.",
+      "acceptance": [
+        "Whose block it is comes first: a page other than /vehicle-details/[[...id]], or a query.id[0] other than the id, gives 'other-page', also when the block says the car isn't found",
+        "vehicleNotFound or isUnavailable gives 'gone', newOrUsed other than Used gives 'not-used', and a block without its expected fields gives 'unreadable'; nothing throws for missing, wrong or extra fields",
+        "Option lines come from all seven lists, trimmed and without repeats, at most 300 of at most 300 characters each",
+        "Ex-demonstrator is true for a tag 'Demonstrator' or 'Ex-demo' or a highlight with the word 'demonstrator', and false otherwise; reserved, VAT, dealer name and the registration date are read",
+        "A block with a registration, a VIN, dealer contacts and a search key gives a result with none of them in it"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/car-page.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/car-page.ts",
+        "packages/shared/src/car-page.test.ts",
+        "packages/shared/src/index.ts"
+      ],
+      "spec": "spec/SPEC.md#what-it-reads-from-each-page",
+      "dependsOn": ["option-wordings"],
+      "risk": "medium",
+      "riskReason": "new parser of untrusted data from another party's site",
+      "areas": ["shared"]
+    },
+    {
+      "key": "model-match",
+      "title": "Find the saved model that a car belongs to",
+      "goal": "matchModel gives the one saved model that a car's make and model belong to, or none.",
+      "acceptance": [
+        "The make must be equal, and the model equal to or starting with the saved model's words, ignoring case",
+        "'X5' matches 'X5 ESTATE' and not 'X50'",
+        "When several saved models match, the longest wins, whatever their order",
+        "An empty list, or a car whose make differs, gives null"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/models.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/models.ts",
+        "packages/shared/src/models.test.ts",
+        "packages/shared/src/index.ts"
+      ],
+      "spec": "spec/SPEC.md#s1-follow-a-model",
+      "dependsOn": ["option-wordings"],
+      "risk": "low",
+      "riskReason": "pure logic with its own tests",
+      "areas": ["shared"]
+    },
+    {
+      "key": "mileage-judgement",
+      "title": "Judge a car's mileage for its age",
+      "goal": "A car's mileage and age give miles a year, a band and the points taken off, as the spec's table says.",
+      "acceptance": [
+        "Age comes from the registration date; without one, from the middle of the part of its year that has passed (1 July 2024 for 2024, halfway from 1 January to today for this year); never under 0.5 years",
+        "Points and band are tested at normal, just above it, at heavy, just above it, and where 40 is reached",
+        "The worked example gives an age of 2.25, about 19,000 miles a year, 'heavy' and about 36 points",
+        "No mileage gives 'no-mileage' and no year or date gives 'no-age', both with 0 points",
+        "The time is passed in, and all the spec's judging constants are in constants.ts"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/mileage.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/constants.ts",
+        "packages/shared/src/mileage.ts",
+        "packages/shared/src/mileage.test.ts",
+        "packages/shared/src/index.ts"
+      ],
+      "spec": "spec/SPEC.md#how-a-car-is-judged",
+      "dependsOn": ["option-wordings"],
+      "risk": "low",
+      "riskReason": "pure logic with its own tests",
+      "areas": ["shared"]
+    },
+    {
+      "key": "price-comparison",
+      "title": "Compare a car's price with similar cars",
+      "goal": "A car's price is compared with the other stored cars like it, adjusted for mileage, age and spec, and gives a difference, pounds and points.",
+      "acceptance": [
+        "Similar cars are other cars that aren't gone, are priced with VAT, have a mileage and an age, and were seen in the last 30 days: same model and variant, or with fewer than 5 the same full model with anyVersion true, or with fewer than 5 again 'too-few' with the number",
+        "Each similar price is multiplied by the clamped factor in the spec, tested at 0.5 and 1.5, and the expected price is the median for odd and even counts",
+        "The spec allowance needs this car and at least 5 similar ones to have a full spec list, and stays between 0% and 5%",
+        "Points are tested at each boundary of the spec's table (+5%, 0%, -5%) and at the limits of 40 and 10, and pounds are to the nearest 100",
+        "A price without VAT gives 'excludes-vat', and a car without mileage or age gives 'no-facts'"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/price.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/price.ts",
+        "packages/shared/src/price.test.ts",
+        "packages/shared/src/index.ts"
+      ],
+      "spec": "spec/SPEC.md#how-a-car-is-judged",
+      "dependsOn": ["mileage-judgement"],
+      "risk": "low",
+      "riskReason": "pure logic with its own tests",
+      "areas": ["shared"]
+    },
+    {
+      "key": "car-judgement",
+      "title": "Judge a car as a whole",
+      "goal": "judge gives one car's score, must-have states, and whether it's hidden or a strong match, and a list of cars gets its order.",
+      "acceptance": [
+        "Each must-have is 'listed', 'missing' (read, full spec list), 'not-listed' (read, too thin) or 'unread'; only a car with a 'missing' one is hidden",
+        "Score is clamp(90 - mileage + price - unjudged, 0, 100), with 5 points for each must-have that can't be judged and 15 at most",
+        "Strong needs all of: read, every must-have listed, a mileage and age, not heavy, compared at 5% or less above, and 80 or more; one test for each that fails",
+        "The order is by score, then lower price, then id",
+        "Judging 1,000 read cars of one model, each with 100 option lines, for 5 must-haves takes under 200 ms in a unit test"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/judge.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/judge.ts",
+        "packages/shared/src/judge.test.ts",
+        "packages/shared/src/price.ts",
+        "packages/shared/src/options.ts",
+        "packages/shared/src/index.ts"
+      ],
+      "spec": "spec/SPEC.md#how-a-car-is-judged",
+      "dependsOn": ["price-comparison"],
+      "risk": "low",
+      "riskReason": "pure logic with its own tests",
+      "areas": ["shared"]
+    },
+    {
+      "key": "judgement-words",
+      "title": "Put a judgement into words",
+      "goal": "A judgement becomes the short labels for a card and the plain reasons for the shortlist, note and alerts, worded as in the spec.",
+      "acceptance": [
+        "labelsFor gives up to three labels in the spec's order: missing or else not-listed with '+N' for more, then miles, then price; 'Looks good' only for a read car with every must-have listed and no other label",
+        "A car that isn't read, and whose model has must-haves, also has 'Open to check options'",
+        "Mileage reasons read as in the spec's table, with 'Mileage not listed' and 'Age not listed'",
+        "Price reasons read as in the spec's table with the number of similar cars, 'of any version' when that was used, and the texts for too few cars, no VAT and no facts",
+        "A must-have that can't be judged reads 'Not listed, worth checking: X' or 'Options not read yet. Open the car to check.'"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/labels.test.ts packages/shared/src/reasons.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/labels.ts",
+        "packages/shared/src/labels.test.ts",
+        "packages/shared/src/reasons.ts",
+        "packages/shared/src/reasons.test.ts",
+        "packages/shared/src/index.ts"
+      ],
+      "spec": "spec/SPEC.md#s5-see-labels-in-sytners-results",
+      "dependsOn": ["car-judgement"],
+      "risk": "low",
+      "riskReason": "pure wording with its own tests",
+      "areas": ["shared"]
+    },
+    {
+      "key": "merge-car",
+      "title": "Merge a seen car into the stored cars, within the limits",
+      "goal": "Shared code works out what a newly seen car changes in the stored ones, and which stored cars are too old or too many to keep.",
+      "acceptance": [
+        "mergeCar keeps each stored field that the page leaves out, so a card never wipes the options, the registration date or the VAT flag; it keeps firstSeenAt and moves lastSeenAt",
+        "A new car starts with alertable false and removedByUser false, and a stored one keeps its alertable, alertedAt and removedByUser",
+        "goneAt is cleared only by a car that comes with options, from a good read of its car page, and never by a card",
+        "A car not seen for 30 days is dropped, tested on both sides of the boundary",
+        "At most 1,000 cars and under 8 MB as JSON are kept, and the least recently seen go first"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/merge.test.ts packages/shared/src/limits.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/merge.ts",
+        "packages/shared/src/merge.test.ts",
+        "packages/shared/src/limits.ts",
+        "packages/shared/src/limits.test.ts",
+        "packages/shared/src/index.ts"
+      ],
+      "spec": "spec/interfaces.md#pure-functions-in-packagesshared",
+      "dependsOn": ["option-wordings"],
+      "risk": "high",
+      "riskReason": "decides what is saved and what is deleted",
+      "areas": ["shared"]
+    },
+    {
+      "key": "search-address",
+      "title": "Check the address of a Sytner search",
+      "goal": "checkSearchAddress takes only addresses of Sytner's search, in a normal form, since the worker may request them later.",
+      "acceptance": [
+        "https://www.sytner.co.uk/search and addresses below it, such as /search/bmw/x5, are taken, with or without a query",
+        "Another scheme, host or path is refused, including /searching, /api/search, sytner.co.uk without www, and a path that leaves /search through '..' or its encoded form",
+        "A user name, a port or a fragment is refused",
+        "Text that isn't an address gives null, and spaces around an address are ignored"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/search-address.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/search-address.ts",
+        "packages/shared/src/search-address.test.ts",
+        "packages/shared/src/index.ts"
+      ],
+      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
+      "dependsOn": ["option-wordings"],
+      "risk": "high",
+      "riskReason": "security boundary: decides which typed addresses can be requested",
+      "areas": ["shared"]
+    },
+    {
+      "key": "save-models",
+      "title": "Store saved models through the worker",
+      "goal": "save-model and remove-model messages change the stored models safely, and removing a model removes its cars.",
+      "acceptance": [
+        "An 11th model answers 'limit', and so does a 21st must-have or an 11th wording; an empty make or model, or a search address that checkSearchAddress refuses, answers 'invalid'; none of them writes",
+        "baselineDone and lastRead in the message are ignored: baselineDone is false for a new model and after its search address changes, and otherwise as stored",
+        "remove-model, and a changed make or model, delete the cars that then match no saved model, and no others",
+        "The models parser drops a broken entry without losing the others, and a write keeps the fields it doesn't know",
+        "Sending either message twice gives the same stored result as once"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/handle-models.test.ts apps/extension/src/stored.test.ts",
+      "likelyFiles": [
+        "apps/extension/src/handle-models.ts",
+        "apps/extension/src/handle-models.test.ts",
+        "apps/extension/src/messages.ts",
+        "apps/extension/src/stored.ts",
+        "apps/extension/src/stored.test.ts"
+      ],
+      "spec": "spec/interfaces.md#messages-to-the-worker",
+      "dependsOn": ["mileage-settings", "model-match", "search-address"],
+      "risk": "high",
+      "riskReason": "deletes stored cars, and changes what is saved",
+      "areas": ["extension"]
+    },
+    {
+      "key": "model-form",
+      "title": "Add, edit and remove models in Settings",
+      "goal": "The user follows a model by typing or picking its make and model in Settings, and can change or remove it later.",
+      "acceptance": [
+        "A model can be added, edited and removed; with none saved the form is empty, and at 10 the page says that no more can be added",
+        "The model field suggests the stored makes and models that were seen on cards, and takes any other text",
+        "Removing asks for confirmation on the page itself, says that its cars go too, and can be cancelled",
+        "When saving fails, the page says \"Couldn't save. Nothing was changed.\" and keeps what was typed",
+        "The flow does all of this by role and name, with the keyboard, and focus stays in a sensible place after each step"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/models-form.test.ts && pnpm build && pnpm e2e -- models.spec",
+      "likelyFiles": [
+        "apps/extension/src/settings.html",
+        "apps/extension/src/settings.ts",
+        "apps/extension/src/models-form.ts",
+        "apps/extension/src/models-form.test.ts",
+        "apps/extension/e2e/models.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s1-follow-a-model",
+      "dependsOn": ["save-models"],
+      "risk": "medium",
+      "riskReason": "edits the models that every other part uses",
+      "areas": ["extension"]
+    },
+    {
+      "key": "must-have-form",
+      "title": "Set a model's must-haves in Settings",
+      "goal": "The user gives a saved model its must-haves, each with the wordings that a listing may use for it.",
+      "acceptance": [
+        "Must-haves can be added, renamed and removed for each model, up to 20, and the page says when the limit is reached",
+        "A name from the starter list fills in its other wordings, which the user can then change; any other name starts with itself as its only wording",
+        "Wordings can be added, changed and removed, from 1 to 10, and the first is always the name",
+        "After a reload the flow finds the must-have and its wordings again, by role and name"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/must-haves-form.test.ts && pnpm build && pnpm e2e -- must-haves",
+      "likelyFiles": [
+        "apps/extension/src/settings.html",
+        "apps/extension/src/models-form.ts",
+        "apps/extension/src/must-haves-form.ts",
+        "apps/extension/src/must-haves-form.test.ts",
+        "apps/extension/e2e/must-haves.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s2-set-must-haves-for-a-model",
+      "dependsOn": ["model-form"],
+      "risk": "low",
+      "riskReason": "one part of one screen, saved by an existing message",
+      "areas": ["extension"]
+    },
+    {
+      "key": "read-cards",
+      "title": "Read the cards on a Sytner results page",
+      "goal": "The cards in a page become seen cars, with a count of those that can't be read.",
+      "acceptance": [
+        "From each article[data-vehicle-id], id, make, model, price, variant, year, mileage and dealer town are read as in the spec's table; the year is what follows the last comma",
+        "Class names are matched by their start only, so a card with another hash reads the same",
+        "A card without a valid id, make, model or price is counted as unreadable; one without mileage, year or dealer is still read",
+        "A card under 100 miles is left out and isn't counted as unreadable, and one with exactly 100 is read",
+        "Nothing else is taken from the card, such as a registration in its text"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/cards.test.ts",
+      "likelyFiles": ["apps/extension/src/cards.ts", "apps/extension/src/cards.test.ts"],
+      "spec": "spec/SPEC.md#what-it-reads-from-each-page",
+      "dependsOn": ["option-wordings"],
+      "risk": "medium",
+      "riskReason": "reads untrusted markup of another party's site",
+      "areas": ["extension"]
+    },
+    {
+      "key": "store-cards",
+      "title": "Store the cars seen on cards, and answer with their labels",
+      "goal": "A cards-seen message stores the cars of saved models and answers with each one's labels.",
+      "acceptance": [
+        "Cars of saved models are merged into 'cars' and answered with labels; of others only make and model go into seenModels, newest first, without repeats and at most 500",
+        "Every write of 'cars' goes through one function that applies the 30 days, 1,000 cars and 8 MB limits",
+        "A message with more than 100 cars or a car with a broken field answers 'invalid' and writes nothing",
+        "cardsSince is set when no card could be read and cleared by a later good one; savingSince is set when saving cars fails and cleared by a later save",
+        "A gone car's card updates when it was last seen, but doesn't bring it back, and gets no labels"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/handle-cars.test.ts apps/extension/src/stored.test.ts",
+      "likelyFiles": [
+        "apps/extension/src/handle-cars.ts",
+        "apps/extension/src/handle-cars.test.ts",
+        "apps/extension/src/messages.ts",
+        "apps/extension/src/stored.ts",
+        "apps/extension/src/stored.test.ts"
+      ],
+      "spec": "spec/SPEC.md#s3-read-cards-while-browsing",
+      "dependsOn": ["save-models", "merge-car", "judgement-words"],
+      "risk": "high",
+      "riskReason": "changes what is saved, and deletes old cars",
+      "areas": ["extension"]
+    },
+    {
+      "key": "card-labels",
+      "title": "Show labels on the cards in Sytner's results",
+      "goal": "A user with a saved model opens a Sytner search and sees short labels on that model's cards.",
+      "acceptance": [
+        "Each card of a saved model gets its labels, and cards of other models, unreadable cards and pages without saved models get none",
+        "Labels are put in with textContent, in a shadow root, readable by a screen reader, with 4.5:1 contrast and no meaning by colour alone",
+        "A label never covers or blocks a link or button of the card, and the order of the cards isn't changed: the flow clicks the card's link with labels shown",
+        "More than 100 cards are sent in messages of at most 100",
+        "The @smoke flow adds a model in Settings, opens a sample search made up by hand, and sees 'Heavy miles' and 'Open to check options'"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/card-labels.test.ts && pnpm build && pnpm e2e -- card-labels",
+      "likelyFiles": [
+        "apps/extension/src/content.ts",
+        "apps/extension/src/card-labels.ts",
+        "apps/extension/src/card-labels.test.ts",
+        "apps/extension/e2e/card-labels.spec.ts",
+        "apps/extension/e2e/pages/search.html"
+      ],
+      "spec": "spec/SPEC.md#s5-see-labels-in-sytners-results",
+      "dependsOn": ["store-cards", "read-cards", "model-form"],
+      "risk": "medium",
+      "riskReason": "new part that changes another party's page",
+      "areas": ["extension"]
+    },
+    {
+      "key": "later-cards",
+      "title": "Read and label cards that appear later",
+      "goal": "Cards that come through 'Show more', a changed filter or a move within the site are read and labelled like the first ones.",
+      "acceptance": [
+        "Changes to the page are gathered for 300 ms, and only new or changed cards are read, both shown in a unit test with fake timers",
+        "The extension's own labels never cause another reading",
+        "A card that the site reuses for another car loses the old labels and gets its own",
+        "When sending fails because the extension was updated, watching stops without an error on the page",
+        "The flow adds cards to the sample search, and changes one, and sees the right labels without a reload"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/watch-cards.test.ts && pnpm build && pnpm e2e -- later-cards",
+      "likelyFiles": [
+        "apps/extension/src/watch-cards.ts",
+        "apps/extension/src/watch-cards.test.ts",
+        "apps/extension/src/content.ts",
+        "apps/extension/src/card-labels.ts",
+        "apps/extension/e2e/later-cards.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s3-read-cards-while-browsing",
+      "dependsOn": ["card-labels"],
+      "risk": "medium",
+      "riskReason": "keeps running in another party's page, and could slow it",
+      "areas": ["extension"]
+    },
+    {
+      "key": "store-car-page",
+      "title": "Store what a car page says",
+      "goal": "A car-page-seen message updates the stored car and answers with what the note should say.",
+      "acceptance": [
+        "A good read of a saved model's car stores its facts, options and readAt, clears goneAt, and answers with the number of options and its missing and not-listed must-haves",
+        "'gone' marks a stored car gone; 'not-used' deletes a stored car and answers 'none'; a car of no saved model is never stored and answers 'none'",
+        "With no saved models every result answers 'none'; otherwise 'other-page' answers 'reload', and 'unreadable' answers 'unreadable'",
+        "carPagesSince is set by an unreadable page and cleared by a later good read; 'other-page' changes nothing that is stored",
+        "A payload with a broken id, result or field, or over 300 options, answers 'invalid' and writes nothing"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/handle-car-page.test.ts",
+      "likelyFiles": [
+        "apps/extension/src/handle-car-page.ts",
+        "apps/extension/src/handle-car-page.test.ts",
+        "apps/extension/src/messages.ts",
+        "apps/extension/src/stored.ts"
+      ],
+      "spec": "spec/SPEC.md#s4-read-a-car-page",
+      "dependsOn": ["store-cards", "car-page-block"],
+      "risk": "high",
+      "riskReason": "changes what is saved, and deletes a car that isn't used",
+      "areas": ["extension"]
+    },
+    {
+      "key": "car-page-note",
+      "title": "Show a note on a car page with what was read",
+      "goal": "The user opens a car of a saved model, and a small note says how many options were read and what's missing.",
+      "acceptance": [
+        "The note reads like '110 options read. Missing: panoramic roof.', and names must-haves that a thin list doesn't settle as not listed, worth checking",
+        "It can be closed with the mouse and the keyboard, has a name for a screen reader, stays off Sytner's own controls, and is made with textContent in a shadow root",
+        "No note shows with no saved models or for a car of another model; a gone car's note says that it's no longer for sale",
+        "A page without a usable data block shows \"This car's details couldn't be read. Sytner may have changed the page.\"",
+        "The flow opens a sample car page made up by hand, checks the note, and finds the car's options stored"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/car-note.test.ts && pnpm build && pnpm e2e -- car-page",
+      "likelyFiles": [
+        "apps/extension/src/car-note.ts",
+        "apps/extension/src/car-note.test.ts",
+        "apps/extension/src/content.ts",
+        "apps/extension/e2e/car-page.spec.ts",
+        "apps/extension/e2e/pages/car.html"
+      ],
+      "spec": "spec/SPEC.md#s4-read-a-car-page",
+      "dependsOn": ["store-car-page", "later-cards"],
+      "risk": "medium",
+      "riskReason": "new part that changes another party's page",
+      "areas": ["extension"]
+    },
+    {
+      "key": "note-after-move",
+      "title": "Ask for a reload after a move within the site",
+      "goal": "When the user reaches a car page without a page load, the note asks for a reload instead of reading another page's data block.",
+      "acceptance": [
+        "After a move from a search, or from another car, to a car page, the note says \"Reload this page to read this car's options\" with a Reload button",
+        "The first car's facts are never stored for the second one, shown in the flow by what is stored",
+        "The extension reloads only when the button is pressed, and after that the note shows the options",
+        "Moving on to a page that isn't a car page takes the note away, and nothing shows when there are no saved models"
+      ],
+      "verify": "pnpm build && pnpm e2e -- move-within-site",
+      "likelyFiles": [
+        "apps/extension/src/content.ts",
+        "apps/extension/src/car-note.ts",
+        "apps/extension/src/car-note.test.ts",
+        "apps/extension/src/watch-cards.ts",
+        "apps/extension/e2e/move-within-site.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s4-read-a-car-page",
+      "dependsOn": ["car-page-note"],
+      "risk": "medium",
+      "riskReason": "a mistake here stores one car's options for another",
+      "areas": ["extension"]
+    },
+    {
+      "key": "labels-refresh",
+      "title": "Refresh labels when a model, a setting or a car changes",
+      "goal": "Labels in open Sytner tabs change without a reload after a change in Settings or after a car is read in another tab.",
+      "acceptance": [
+        "After save-model, remove-model or save-settings, and after a car is read, gone or not used, the worker sends 'judgements-changed' to each tab that chrome.tabs.query finds for the site",
+        "A tab that has gone or doesn't answer is ignored without an error, and a message that changed nothing sends nothing",
+        "The content script answers by sending all its cards again, and labels that no longer hold go away",
+        "The flow changes a mileage number, then a must-have, then reads a car in a second tab, and sees each change in the first tab without a reload"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/tell-tabs.test.ts && pnpm build && pnpm e2e -- labels-refresh",
+      "likelyFiles": [
+        "apps/extension/src/tell-tabs.ts",
+        "apps/extension/src/tell-tabs.test.ts",
+        "apps/extension/src/messages.ts",
+        "apps/extension/src/content.ts",
+        "apps/extension/e2e/labels-refresh.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s5-see-labels-in-sytners-results",
+      "dependsOn": ["note-after-move", "must-have-form"],
+      "risk": "medium",
+      "riskReason": "shared state across tabs",
+      "areas": ["extension"]
+    },
+    {
+      "key": "shortlist-page",
+      "title": "List the cars of all saved models, best first",
+      "goal": "The shortlist page shows every stored car of the saved models in order of score, with its facts and reasons.",
+      "acceptance": [
+        "Each car shows make, model, variant, year, mileage, price, dealer, when it was last seen, its rounded score and a reason for each point taken or given",
+        "Cars are listed best first and can be narrowed to one model; gone cars, removed cars and those unseen for over 30 days aren't listed",
+        "A title opens the car page in a new tab, with an address built from the checked id; all text goes in with textContent",
+        "The page always has a Settings button, notes 'Ex-demonstrator' and 'Reserved' without changing the score, and follows changes in storage without a reload",
+        "The flow starts from stored cars and finds the list, its order and its reasons by role and name"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/shortlist-view.test.ts && pnpm build && pnpm e2e -- shortlist.spec",
+      "likelyFiles": [
+        "apps/extension/src/shortlist.html",
+        "apps/extension/src/shortlist.ts",
+        "apps/extension/src/shortlist-view.ts",
+        "apps/extension/src/shortlist-view.test.ts",
+        "apps/extension/e2e/shortlist.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s6-open-the-shortlist",
+      "dependsOn": ["store-cards"],
+      "risk": "medium",
+      "riskReason": "new page that shows text from another site",
+      "areas": ["extension"]
+    },
+    {
+      "key": "open-shortlist",
+      "title": "Open the shortlist from the toolbar button",
+      "goal": "The toolbar button opens the shortlist, or brings the open one to the front.",
+      "acceptance": [
+        "With no shortlist open, the button opens it in a new tab; with one open, that tab and its window come to the front and no second one opens",
+        "It works after the worker has stopped, and with no permission beyond the approved ones",
+        "The manifest names 120 as the lowest Chrome version, and check-package.mjs passes",
+        "The flow fires the button's event in the worker twice, with a restart between, and counts one shortlist tab"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/open-shortlist.test.ts && pnpm build && pnpm e2e -- toolbar",
+      "likelyFiles": [
+        "apps/extension/src/open-shortlist.ts",
+        "apps/extension/src/open-shortlist.test.ts",
+        "apps/extension/src/worker.ts",
+        "apps/extension/manifest.base.json",
+        "apps/extension/e2e/toolbar.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s6-open-the-shortlist",
+      "dependsOn": ["shortlist-page"],
+      "risk": "low",
+      "riskReason": "one button with one action",
+      "areas": ["extension"]
+    },
+    {
+      "key": "hidden-cars",
+      "title": "Hide cars that lack a must-have, behind a count",
+      "goal": "Cars that surely lack a must-have are out of the way but counted, and one press shows them with what's missing.",
+      "acceptance": [
+        "Read cars with a full spec list and a missing must-have aren't in the list, and a button reads '3 cars hidden: missing a must-have'",
+        "Pressing it shows them, each with what's missing, and pressing again hides them; its state is told to a screen reader",
+        "A car with a thin list or not read is never hidden, and shows 'Not listed, worth checking: X' or 'Options not read yet. Open the car to check.'",
+        "The count follows the chosen model, and with none hidden there's no button",
+        "The @smoke flow sees the count, shows the cars and hides them again"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/shortlist-view.test.ts && pnpm build && pnpm e2e -- hidden-cars",
+      "likelyFiles": [
+        "apps/extension/src/shortlist.html",
+        "apps/extension/src/shortlist-view.ts",
+        "apps/extension/src/shortlist-view.test.ts",
+        "apps/extension/e2e/hidden-cars.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s6-open-the-shortlist",
+      "dependsOn": ["shortlist-page"],
+      "risk": "low",
+      "riskReason": "one part of one screen",
+      "areas": ["extension"]
+    },
+    {
+      "key": "shortlist-notices",
+      "title": "Say on the shortlist when it's empty, old or incomplete",
+      "goal": "The shortlist tells the user what to do when it's empty, and when what it shows may be out of date.",
+      "acceptance": [
+        "With no models it says 'Add a model to start' with a button to Settings; with models and no cars it says how to browse to them, with a link to Sytner's search",
+        "When cards or car pages couldn't be read it says \"Some cars on Sytner couldn't be read since <date>. The site may have changed.\"",
+        "When saving while browsing failed it says \"Couldn't save new cars since <date>\" until a save works",
+        "A car not seen for 7 days shows 'Not seen for N days, may be sold', and one seen 6 days ago doesn't",
+        "The flow sees each of these from stored state"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/shortlist-view.test.ts && pnpm build && pnpm e2e -- shortlist-notices",
+      "likelyFiles": [
+        "apps/extension/src/shortlist.html",
+        "apps/extension/src/shortlist.ts",
+        "apps/extension/src/shortlist-view.ts",
+        "apps/extension/src/shortlist-view.test.ts",
+        "apps/extension/e2e/shortlist-notices.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#screens-and-what-they-do-when-things-go-wrong",
+      "dependsOn": ["hidden-cars"],
+      "risk": "low",
+      "riskReason": "texts and states of one screen",
+      "areas": ["extension"]
+    },
+    {
+      "key": "remove-car",
+      "title": "Remove a car from the shortlist",
+      "goal": "The user takes a car off the shortlist for good, and can find it and put it back.",
+      "acceptance": [
+        "A removed car leaves the list at once and stays away when its card or page is seen again, for as long as it's stored",
+        "'Show removed cars' lists them, each with a button to put it back",
+        "set-removed answers 'invalid' for an unknown or broken id and gives the same result when sent twice; a failed save says \"Couldn't save. Nothing was changed.\"",
+        "The flow removes a car, sees its card again, reloads the shortlist, and puts it back with the keyboard"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/handle-cars.test.ts && pnpm build && pnpm e2e -- removed-cars",
+      "likelyFiles": [
+        "apps/extension/src/handle-cars.ts",
+        "apps/extension/src/handle-cars.test.ts",
+        "apps/extension/src/shortlist-view.ts",
+        "apps/extension/src/shortlist-view.test.ts",
+        "apps/extension/e2e/removed-cars.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s6-open-the-shortlist",
+      "dependsOn": ["shortlist-notices"],
+      "risk": "high",
+      "riskReason": "changes what is saved for a car",
+      "areas": ["extension"]
+    },
+    {
+      "key": "search-page-block",
+      "title": "Read cars from a search page's data block",
+      "goal": "The text of a search page gives its data block, and that gives the used cars in it and the search's total.",
+      "acceptance": [
+        "findDataBlock finds the __NEXT_DATA__ script in a page's text, whatever the order of its attributes, and gives null when it's absent or isn't JSON",
+        "parseSearchPage takes the first entry of initialResults whose results[0].hits is a list, and gives its cars and nbHits as the total",
+        "A hit without a valid id, make, model or price is dropped without losing the others, and one that isn't Used is left out",
+        "A block without that list gives 'unreadable', and nothing throws for missing, wrong or extra fields",
+        "The search key and other tokens in the block are never in the result"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/search-page.test.ts packages/shared/src/data-block.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/data-block.ts",
+        "packages/shared/src/data-block.test.ts",
+        "packages/shared/src/search-page.ts",
+        "packages/shared/src/search-page.test.ts",
+        "packages/shared/src/index.ts"
+      ],
+      "spec": "spec/SPEC.md#what-it-reads-from-each-page",
+      "dependsOn": ["car-page-block"],
+      "risk": "medium",
+      "riskReason": "new parser of untrusted data from another party's site",
+      "areas": ["shared"]
+    },
+    {
+      "key": "automatic-switch",
+      "title": "Keep automatic checks off without confirmed permission",
+      "goal": "The worker stores whether permission is confirmed and whether automatic checks are on, and in any doubt they're off.",
+      "acceptance": [
+        "set-permission stores the date when confirmed; unconfirming clears it, turns the checks off and clears the queue and the waiting alerts in the same write",
+        "set-automatic with on answers 'off' and writes nothing without confirmed permission",
+        "The 'automatic' parser takes any value: a broken one is off and not confirmed, and 'on' without a date counts as off",
+        "Request times older than 24 hours are dropped, and those within it survive turning the checks off and on",
+        "Both messages can be sent twice with the same result"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/handle-automatic.test.ts apps/extension/src/stored.test.ts",
+      "likelyFiles": [
+        "apps/extension/src/handle-automatic.ts",
+        "apps/extension/src/handle-automatic.test.ts",
+        "apps/extension/src/messages.ts",
+        "apps/extension/src/stored.ts",
+        "apps/extension/src/stored.test.ts"
+      ],
+      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
+      "dependsOn": ["store-car-page"],
+      "risk": "high",
+      "riskReason": "the permission gate for contacting Sytner, and changes what is saved",
+      "areas": ["extension"]
+    },
+    {
+      "key": "automatic-form",
+      "title": "Turn automatic checks on in Settings, after confirming permission",
+      "goal": "Settings explains what automatic checks need, and lets the user turn them on only after confirming Sytner's permission.",
+      "acceptance": [
+        "The section says that Sytner's robots.txt disallows these pages, that the site may block the user's connection, and that written permission from Sytner is needed first",
+        "The switch can't be used until 'Sytner has given me permission to request these pages automatically' is ticked; the date is then shown",
+        "Unticking it turns the checks off at once, and the page shows that",
+        "The @smoke flow shows that without the tick they stay off, also over a restart of the worker, and that nothing is requested",
+        "A failed save says \"Couldn't save. Nothing was changed.\", and the boxes show what is stored"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/automatic-form.test.ts && pnpm build && pnpm e2e -- automatic-off",
+      "likelyFiles": [
+        "apps/extension/src/settings.html",
+        "apps/extension/src/settings.ts",
+        "apps/extension/src/automatic-form.ts",
+        "apps/extension/src/automatic-form.test.ts",
+        "apps/extension/e2e/automatic-off.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
+      "dependsOn": ["automatic-switch", "must-have-form"],
+      "risk": "high",
+      "riskReason": "the user's permission gate for contacting Sytner",
+      "areas": ["extension"]
+    },
+    {
+      "key": "search-address-field",
+      "title": "Give a saved model its search address",
+      "goal": "The user pastes the address of a filtered Sytner search for a model, so that automatic checks know what to read.",
+      "acceptance": [
+        "Each model has a field for its search address, saved in its normal form, and it can be emptied",
+        "An address that is refused isn't saved, and the field says why: another site or path, a user name, a port or a fragment",
+        "A model without an address says that it isn't checked automatically",
+        "The flow saves a path search and a query search, sees them again after a reload, and is refused an address on another host"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/models-form.test.ts && pnpm build && pnpm e2e -- search-address",
+      "likelyFiles": [
+        "apps/extension/src/settings.html",
+        "apps/extension/src/models-form.ts",
+        "apps/extension/src/models-form.test.ts",
+        "apps/extension/e2e/search-address.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
+      "dependsOn": ["automatic-form"],
+      "risk": "medium",
+      "riskReason": "input that the worker later requests, checked by existing code",
+      "areas": ["extension"]
+    },
+    {
+      "key": "request-once",
+      "title": "Make one request to Sytner within the limits",
+      "goal": "One function asks Sytner for one page, politely, and says what the answer means; another says whether a request may go now.",
+      "acceptance": [
+        "A request is a GET with credentials 'omit', redirect 'follow' and a 30 second timeout; an address that isn't a checked search or a car page with a checked id is never requested",
+        "401, 403, 429, any answer with a cf-mitigated header, and a 200 without a data block are 'refused'",
+        "404 and 410 for a car page are 'gone'; a 5xx, another status, a timeout, no network and an answer from another host are 'failed'; it never tries again",
+        "With the time passed in: under 60 seconds after the newest request is 'wait', exactly 60 is allowed, and 60 requests in the last 24 hours is 'limit'",
+        "The 60 seconds and the 60 requests are constants that no setting, message or stored value changes"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/request.test.ts",
+      "likelyFiles": ["apps/extension/src/request.ts", "apps/extension/src/request.test.ts"],
+      "spec": "spec/interfaces.md#requests-to-sytner-automatic-checks-only",
+      "dependsOn": ["search-page-block", "search-address"],
+      "risk": "high",
+      "riskReason": "sends requests to a site",
+      "areas": ["extension"]
+    },
+    {
+      "key": "check-queue",
+      "title": "Run an automatic check from start to end",
+      "goal": "With checks on, the worker requests each model's search every 6 hours, one job a minute, and every check ends in the same way.",
+      "acceptance": [
+        "'check' fires every 360 minutes, and at a start of the worker when the last was over 6 hours ago; it does nothing while off or while jobs are queued, and missing alarms are set again when the worker starts",
+        "A step stores the request's time before it sends, leaves the job when the newest time is under 60 seconds old, and two steps at once send one request",
+        "An empty queue, the limit, a failure, a refusal and turning off all go through one ending that clears the queue and alerts and stores lastResult",
+        "A refusal turns the checks off and stores refusedAt, and only set-automatic turns them on again",
+        "The @smoke flow answers a queued search with 403 and finds the checks off and the queue empty, also after a restart, with no second request"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/automatic.test.ts && pnpm build && pnpm e2e -- automatic-refused",
+      "likelyFiles": [
+        "apps/extension/src/automatic.ts",
+        "apps/extension/src/automatic.test.ts",
+        "apps/extension/src/handle-automatic.ts",
+        "apps/extension/src/worker.ts",
+        "apps/extension/e2e/automatic-refused.spec.ts"
+      ],
+      "spec": "spec/interfaces.md#requests-to-sytner-automatic-checks-only",
+      "dependsOn": ["automatic-switch", "request-once", "open-shortlist"],
+      "risk": "high",
+      "riskReason": "sends requests to a site by itself",
+      "areas": ["extension"]
+    },
+    {
+      "key": "check-searches",
+      "title": "Store the cars of a checked search, and queue the best",
+      "goal": "A search that an automatic check reads adds its cars to the shortlist and queues the car pages most worth reading.",
+      "acceptance": [
+        "The search's cars of saved models are stored through the one function for cars, and lastRead becomes, for example, 20 of 57",
+        "Up to 10 cars of that search that aren't read, gone or removed are queued, best score first, without repeats in the queue",
+        "A car is alertable only if this check saw it first and its model's baselineDone was already true; baselineDone becomes true after the search is read",
+        "An unreadable search is noted as the check's result, leaves baselineDone as it was, and the next job goes on",
+        "The flow starts with a queued search and finds its cars on the shortlist and their pages in the queue"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/check-search.test.ts && pnpm build && pnpm e2e -- automatic-search",
+      "likelyFiles": [
+        "apps/extension/src/check-search.ts",
+        "apps/extension/src/check-search.test.ts",
+        "apps/extension/src/automatic.ts",
+        "apps/extension/e2e/automatic-search.spec.ts",
+        "apps/extension/e2e/pages/search-block.html"
+      ],
+      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
+      "dependsOn": ["check-queue"],
+      "risk": "high",
+      "riskReason": "decides what is requested next, and changes what is saved",
+      "areas": ["extension"]
+    },
+    {
+      "key": "check-car-pages",
+      "title": "Read queued car pages, and note strong new matches",
+      "goal": "A queued car page is read like one the user opens, and a strong new match waits for the check's end to be alerted.",
+      "acceptance": [
+        "A good page stores the car through the same code as car-page-seen; gone, not used, 404 and 410 have the same result as in browse mode, and open Sytner tabs are told",
+        "A car joins 'alerts' only if it's alertable, strong, not alerted before, and this is the first read of its page",
+        "Each of these alone keeps a car out: baseline not done when first seen, first seen while browsing, read before, removed by the user, not strong",
+        "A later change of price, must-haves or numbers never adds a car",
+        "An unreadable page, or a block of another page, is noted as the check's result, and the next job goes on"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/check-car.test.ts",
+      "likelyFiles": [
+        "apps/extension/src/check-car.ts",
+        "apps/extension/src/check-car.test.ts",
+        "apps/extension/src/automatic.ts",
+        "apps/extension/src/handle-car-page.ts"
+      ],
+      "spec": "spec/SPEC.md#s9-get-an-alert",
+      "dependsOn": ["check-searches", "labels-refresh"],
+      "risk": "high",
+      "riskReason": "sends requests to a site, and changes what is saved",
+      "areas": ["extension"]
+    },
+    {
+      "key": "alerts",
+      "title": "Alert the user to strong new matches",
+      "goal": "When a check ends, the user gets a desktop alert for each strong new match, and a click opens the car.",
+      "acceptance": [
+        "One to three matches give one alert each, with model, price, mileage and the best reason; more than three give one alert that opens the shortlist",
+        "alertedAt is stored before an alert is sent, so a worker that stops between the two never repeats one",
+        "Alerts are sent at every ending of a check, except that they're dropped when the user turned the checks off",
+        "A click opens the car page, built from the checked id in the alert's own id, or the shortlist, also after a restart of the worker",
+        "The @smoke flow starts from stored state with a baseline done and a new car's page queued, fires the alarm, and opens the car from the alert"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/alerts.test.ts && pnpm build && pnpm e2e -- alert.spec",
+      "likelyFiles": [
+        "apps/extension/src/alerts.ts",
+        "apps/extension/src/alerts.test.ts",
+        "apps/extension/src/automatic.ts",
+        "apps/extension/src/worker.ts",
+        "apps/extension/e2e/alert.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s9-get-an-alert",
+      "dependsOn": ["check-car-pages"],
+      "risk": "high",
+      "riskReason": "changes what is saved, and acts at each end of a check",
+      "areas": ["extension"]
+    },
+    {
+      "key": "automatic-status",
+      "title": "Show in Settings how the last automatic check went",
+      "goal": "Settings says when the last check was, what came of it, and whether a search has more cars than were read.",
+      "acceptance": [
+        "Each stored result has its own plain text with the time of the last check, and no check yet has one too",
+        "After a refusal it says 'Sytner refused on <date>, so automatic checks are off', and the user can turn them on again",
+        "A model whose search has more cars than were read says 'Read 20 of 57. Narrow the search or sort it.'",
+        "The texts follow changes in storage without a reload, and are told to a screen reader",
+        "The flow sees a refusal, a good result and 'Read 20 of 57' from stored state"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/automatic-form.test.ts && pnpm build && pnpm e2e -- automatic-status",
+      "likelyFiles": [
+        "apps/extension/src/settings.html",
+        "apps/extension/src/automatic-form.ts",
+        "apps/extension/src/automatic-form.test.ts",
+        "apps/extension/src/models-form.ts",
+        "apps/extension/e2e/automatic-status.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
+      "dependsOn": ["search-address-field", "check-searches"],
+      "risk": "low",
+      "riskReason": "texts of one screen, from stored state",
+      "areas": ["extension"]
+    },
+    {
+      "key": "check-now",
+      "title": "Start a check with 'Check now'",
+      "goal": "The user starts an automatic check from Settings without waiting for its usual time, within the same limits.",
+      "acceptance": [
+        "check-now answers 'off' and requests nothing while the checks are off or permission isn't confirmed",
+        "Its first request goes at once when the limits allow, and otherwise waits for the next step; the 60 seconds and 60 a day hold",
+        "While a check has jobs left no other starts, and the button says 'Checking' and does nothing",
+        "The flow presses the button with checks on, sees the search read and 'Checking' shown, and presses again without a second request"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/automatic.test.ts && pnpm build && pnpm e2e -- check-now",
+      "likelyFiles": [
+        "apps/extension/src/automatic.ts",
+        "apps/extension/src/automatic.test.ts",
+        "apps/extension/src/handle-automatic.ts",
+        "apps/extension/src/automatic-form.ts",
+        "apps/extension/e2e/check-now.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
+      "dependsOn": ["automatic-status", "alerts"],
+      "risk": "high",
+      "riskReason": "sends requests to a site",
+      "areas": ["extension"]
+    },
+    {
+      "key": "journey",
+      "title": "Prove the whole journey from a search to the shortlist",
+      "goal": "One flow shows the spec's first success criterion: a saved model, one search and three car pages give a ranked shortlist with reasons.",
+      "acceptance": [
+        "The @smoke flow adds a model with a must-have, opens a sample search with at least six similar cars, then three car pages, then the shortlist",
+        "The shortlist's order, and a reason for each point taken or given, are checked against numbers worked out by hand in the flow",
+        "One car with a full spec list lacks the must-have and is hidden and counted; one with a thin list stays",
+        "The extension makes no request in the whole flow, and the sample pages are made up by hand"
+      ],
+      "verify": "pnpm build && pnpm e2e -- journey",
+      "likelyFiles": [
+        "apps/extension/e2e/journey.spec.ts",
+        "apps/extension/e2e/pages/journey-search.html",
+        "apps/extension/e2e/pages/journey-car-full.html",
+        "apps/extension/e2e/pages/journey-car-lacking.html",
+        "apps/extension/e2e/pages/journey-car-thin.html"
+      ],
+      "spec": "spec/SPEC.md#success-criteria",
+      "dependsOn": ["car-page-note", "hidden-cars", "must-have-form"],
+      "risk": "low",
+      "riskReason": "test-only",
+      "areas": ["extension"]
+    },
+    {
+      "key": "accessible-screens",
+      "title": "Prove that every screen works by keyboard, zoomed, light and dark",
+      "goal": "The finished shortlist, Settings, labels and note meet the spec's accessibility line, and a flow keeps it so.",
+      "acceptance": [
+        "The flow goes through the shortlist and Settings with the keyboard only, and each control has a name and a visible focus",
+        "At 200% zoom neither page scrolls sideways, tested with half of a 1280 pixel wide window",
+        "In light and in dark, the flow works out the contrast of text on the pages, labels and note from their computed colours, and finds 4.5:1 or more",
+        "Every label and state that has a colour also says it in text"
+      ],
+      "verify": "pnpm build && pnpm e2e -- accessibility",
+      "likelyFiles": [
+        "apps/extension/e2e/accessibility.spec.ts",
+        "apps/extension/src/shortlist.html",
+        "apps/extension/src/settings.html",
+        "apps/extension/src/card-labels.ts",
+        "apps/extension/src/car-note.ts"
+      ],
+      "spec": "spec/SPEC.md#screens-and-what-they-do-when-things-go-wrong",
+      "dependsOn": ["remove-car", "check-now", "labels-refresh"],
+      "risk": "low",
+      "riskReason": "styles and tests of existing screens",
+      "areas": ["extension"]
+    }
+  ]
+}
