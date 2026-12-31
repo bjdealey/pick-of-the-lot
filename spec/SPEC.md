@@ -10,12 +10,10 @@ few chosen models by must-have options, mileage for age, and price for spec, and
 
 **Done well:** the user opens the shortlist, and the top few cars are ones they'd seriously consider.
 
-### Two ways of reading, and only the first is on
+### It reads what the user opens, and nothing else
 
-1. **Browse mode, always on.** The extension reads the Sytner pages that the user opens. It sends Sytner no request.
-2. **Automatic checks, off until the user confirms in Settings that Sytner has given permission.** Then it requests a
-   few pages a day and can send an alert. Sytner's `robots.txt` disallows the addresses this needs, and its security
-   service blocked a plain request on 2026-12-31, so nothing may turn this on but that confirmation.
+The extension reads the Sytner pages that the user opens. It sends Sytner no request of its own. Automatic checks and alerts, which the
+intent asks for, are left out of V1: see "Out of scope".
 
 ### Words used here
 
@@ -95,39 +93,6 @@ few chosen models by must-have options, mileage for age, and price for spec, and
   normal below heavy. Anything else isn't saved, and the field says why.
 - The shortlist and labels use the new numbers at once.
 
-### S8. Automatic checks (off by default)
-
-- Settings has a section "Automatic checks". Its text says that Sytner's `robots.txt` disallows these pages, that the
-  site may block the user's connection, and that written permission from Sytner is needed first.
-- They can be turned on only after ticking "Sytner has given me permission to request these pages automatically". The
-  date is stored and shown. Unticking it turns them off at once and clears the queue.
-- For each saved model, the user pastes the address of a Sytner search that they've filtered and sorted. It must be
-  `https://www.sytner.co.uk/search`, or an address below it such as `/search/<make>/<model>`, with or without a query. Another path or host, a user name, a port or a
-  fragment is refused, and the field says why. A model without one isn't checked.
-- Every 6 hours while the browser is open, and when it opens if the last check was over 6 hours ago, the extension
-  requests each search address once. It reads the 20 cars in the data block, then queues the car pages of up to 10
-  cars that it hasn't read, best score first.
-- It makes at most one request a minute and 60 in any 24 hours, without cookies, and never two at once.
-- If a search has more cars than were read, Settings says so: "Read 20 of 57. Narrow the search or sort it."
-- **A refusal ends it.** After a 401, 403 or 429, or a page that is a security check (which any page without a data block is taken for), automatic checks turn off, the
-  queue is cleared, and Settings says "Sytner refused on <date>, so automatic checks are off". Only the user can turn
-  them on again. The extension never retries, hides what it is, or looks for another way in.
-- On a 5xx, a timeout after 30 seconds or no network, that check stops, and the next one is at its usual time.
-- "Check now" starts a check, and its first request goes at once if the limits allow. While a check has jobs left, no other starts, and the
-  button says "Checking".
-- However a check ends, the same is done: its alerts are sent, the queue is cleared and the result is stored.
-
-### S9. Get an alert
-
-- Alerts come only from automatic checks. A strong match is a car that is read, has every must-have listed, isn't
-  heavy on miles, has a price comparison of at most 5% above similar cars, and scores 80 or more.
-- Only a new car is alerted: one that an automatic check saw first, after an earlier check had read that model's search. So the first check of a
-  saved model, or of a changed search address, alerts nothing, and neither do the cars it found, whenever their pages are read.
-- A car is judged for an alert once, when a check reads its page. A later change of price, must-haves or numbers doesn't alert it, and
-  no car is alerted twice while it's stored.
-- One alert shows model, price, mileage and the best reason, and opens the car page. Over 3 in one check become one
-  alert that opens the shortlist.
-
 ## How a car is judged
 
 All of this is pure code in `packages/shared`, with the time passed in. `clamp(x, a, b)` keeps `x` between `a` and `b`.
@@ -144,7 +109,7 @@ All of this is pure code in `packages/shared`, with the time passed in. `clamp(x
 | above heavy  | `min(40, 20 + 4 × (perYear − heavy) / 1000)` | "About 19,000 miles a year: heavy" (`Heavy miles`) |
 
 A car without a mileage has 0 points and "Mileage not listed"; one without a year or date has "Age not listed". Such a car isn't compared on
-price ("Can't be compared without its mileage and age"), isn't used as a similar car, and is never a strong match.
+price ("Can't be compared without its mileage and age"), and isn't used as a similar car.
 
 **Price for spec.** Compared only with other stored cars that are used, not gone, priced with VAT and seen in the last
 30 days. That is Sytner's prices, not the market's.
@@ -217,21 +182,17 @@ The search page's data block holds only its first 20 cars, so cards are read fro
 - Option lines are trimmed, and equal ones (after the normalising in S2) count once.
 - `newOrUsed` other than `Used`: the car is ignored, and deleted if its card had been stored.
 
-**A search page's data block** (automatic checks only), `props.pageProps.serverState.initialResults`: the first entry
-whose `results[0].hits` is a list. From each hit: `objectID`, `make`, `model`, `variant`, `year`, `mileage`,
-`newOrUsed`, `pricing.sellingPrice`, `isPriceExcludingVat`, `dealership.name`. From `results[0]`: `nbHits`.
-
 **Never read or stored:** the registration, the VIN, dealer contacts, the visitor's address, the search key and
 tokens in those blocks, and anything from an account page.
 
 ## Screens and what they do when things go wrong
 
-| Screen             | Nothing saved yet                                                                                                                 | Page not as expected                                                            | Site slow or refusing                   | Signed out    |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------- | ------------- |
-| Shortlist          | "Add a model to start", with a button to Settings. With models and no cars: how to browse to them, with a link to Sytner's search | "Some cars on Sytner couldn't be read since <date>. The site may have changed." | Works from what's stored                | No difference |
-| Settings           | An empty form, with the defaults                                                                                                  | Not affected                                                                    | Shows the automatic checks' last result | No difference |
-| Labels on cards    | None                                                                                                                              | A card without id, make, model or price gets none, and is counted as unreadable | They come as cards come                 | No difference |
-| Note on a car page | None                                                                                                                              | "This car's details couldn't be read. Sytner may have changed the page."        | Comes once the page has loaded          | No difference |
+| Screen             | Nothing saved yet                                                                                                                 | Page not as expected                                                            | Site slow or refusing          | Signed out    |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------ | ------------- |
+| Shortlist          | "Add a model to start", with a button to Settings. With models and no cars: how to browse to them, with a link to Sytner's search | "Some cars on Sytner couldn't be read since <date>. The site may have changed." | Works from what's stored       | No difference |
+| Settings           | An empty form, with the defaults                                                                                                  | Not affected                                                                    | No difference                  | No difference |
+| Labels on cards    | None                                                                                                                              | A card without id, make, model or price gets none, and is counted as unreadable | They come as cards come        | No difference |
+| Note on a car page | None                                                                                                                              | "This car's details couldn't be read. Sytner may have changed the page."        | Comes once the page has loaded | No difference |
 
 - The extension never needs the user to be signed in to Sytner, and reads nothing about it.
 - The page message is shown when, on one page load, there are cards and none can be read, or a car page has no usable
@@ -263,7 +224,7 @@ node apps/extension/scripts/check-package.mjs apps/extension/dist
 packages/shared/src/      pure code: types, reading a data block, matching, judging. No browser, no DOM
 apps/extension/src/
   content.ts              cards, labels, the note. Asks the worker with messages
-  worker.ts               the only writer of cars, the only one that contacts Sytner
+  worker.ts               the only writer of cars, which makes no request
   shortlist.html, .ts     the shortlist page
   settings.html, .ts      the settings page
   stored.ts               reading and writing storage
@@ -289,19 +250,15 @@ export function milesPerYear(car: Car, now: Date): number | null {
 - **Unit (Vitest):** everything in `packages/shared`, including each boundary in the tables above, and the worked
   example. DOM reading with jsdom. Data blocks with missing, wrong and extra fields.
 - **Flows (Playwright):** one for each story, on sample pages. The main ones are `@smoke`: add a model and see labels;
-  open a car and see it on the shortlist; a hidden car is counted and shown; automatic checks stay off without the
-  tick; a 403 turns them off; an alert opens the car.
-- **The alert flow** starts from stored state: a model whose baseline is done, a new car's page queued, and older request times. The worker's
-  alarm is then fired by the flow. The 60 seconds between requests are never made configurable, and are tested in a unit test with the time passed in.
-- **Browse mode sends nothing:** in every flow with automatic checks off, an unexpected request already fails the flow.
+  open a car and see it on the shortlist; a hidden car is counted and shown.
+- **It sends nothing:** no flow has a request from the extension. The fixture already fails a flow for an unexpected one.
 - **By hand, by the owner, before each release:** on the real site, since a sample page can't show that it changed.
 
 ## Boundaries
 
 - **Always:** parse what comes from a page or storage as unknown; put page text in with `textContent`; keep working
   when a field is missing; keep the time and the constants out of the functions that judge.
-- **Never:** request anything from Sytner without the confirmed permission; call `/api/*` or the search service behind
-  it; use the key in the page's data block; get round a refusal, a robot check or a rate limit; act for the user on the
+- **Never:** request anything from Sytner, its `/api/*` or the search service behind it; use the key in the page's data block; get round a robot check; act for the user on the
   site; save a real page in the repo; reach another host.
 - There's no one to ask during Build: what the spec doesn't settle is decided in its spirit and recorded in the PR.
 
@@ -309,26 +266,26 @@ export function milesPerYear(car: Car, now: Date): number | null {
 
 1. With one saved model, opening a search and three car pages gives a ranked shortlist with a reason for each point
    that was taken or given.
-2. With automatic checks off, no request is made by the extension, in any flow.
+2. The extension makes no request, in any flow.
 3. A car with a full spec list that lacks a must-have is hidden and counted. A car with a thin one never is.
 4. All of "How a car is judged" is covered by tests with the numbers above.
-5. A refusal turns automatic checks off, and they stay off over a restart of the browser.
-6. `check-package.mjs` passes, with only the approved site and permissions.
+5. `check-package.mjs` passes, with only the approved site and permissions.
 
 ## Out of scope
 
 - Other sites, new cars, finance, judging photos, reserving or enquiring, use by others, a store, phone and desktop apps.
-- Reading more than the first page of a search automatically. Narrowing the search does instead.
-- Alerts from browsing. The user is already looking.
+- **Automatic checks and alerts.** They need pages that Sytner's `robots.txt` disallows, and its security service blocked a plain
+  request on 2026-12-31. They'd be of no use until Sytner gives permission. They can be added then, as a feature. How
+  they could work is in this repo's history, in the spec at commit `ed0492e`.
 - Prices from the wider market, and price history.
 - Must-haves by version or trim, nice-to-have options with weights, and import or export of settings.
 - Sending the shortlist anywhere.
 
 ## Known risks
 
-- Sytner's terms or `robots.txt` may not allow automatic checks. They stay off until the user confirms permission.
+- Sytner's terms may limit reading its pages with an extension at all, even those that the user opens.
 - Sytner can change its pages at any time. The extension says when it can't read them, and a new version is needed then.
-- In browse mode a car that has sold stays on the list until it's 30 days old or its page is opened.
+- A car that has sold stays on the list until it's 30 days old or its page is opened.
 - A must-have that the listing words in another way looks missing. The hidden cars are counted and can be seen, and
   wordings can be added.
 - The number of option lines is a rough measure of spec, and the constants for price are estimates.

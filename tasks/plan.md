@@ -8,7 +8,7 @@ Source spec: [spec/SPEC.md](../spec/SPEC.md), with [spec/interfaces.md](../spec/
 
 A browser extension that ranks the used cars of a few chosen models on sytner.co.uk by must-haves, mileage for age and
 price for spec. It reads the pages that the user opens, labels the cards there, and keeps a shortlist page of its own.
-Automatic checks and alerts are built too, and stay off until the user confirms Sytner's permission.
+It sends no request. Automatic checks and alerts are out of scope.
 
 ## Architecture Decisions
 
@@ -16,16 +16,11 @@ Automatic checks and alerts are built too, and stay off until the user confirms 
   passed in. It has no browser in it, so its issues can be built beside those of the extension.
 - **One writer.** Every change to storage is a message to the worker. The first message, `save-settings`, sets the
   path, and the others follow it.
-- **A file for each topic.** `handle-models.ts`, `handle-cars.ts`, `handle-car-page.ts` and `handle-automatic.ts` each
+- **A file for each topic.** `handle-models.ts`, `handle-cars.ts` and `handle-car-page.ts` each
   export a map of their messages, and `messages.ts` joins the maps. Issues then seldom change the same file.
-- **One way to save cars, and one way to end a check.** The limits on stored cars are in the first, and sending or
-  dropping alerts in the second, so neither can be forgotten.
+- **One way to save cars.** It holds the limits on stored cars, so they can't be forgotten.
 - **Entry files stay thin.** `content.ts`, `worker.ts`, `shortlist.ts` and `settings.ts` start things. What they start is
   in files that a unit test can load.
-- **The gate before the requests.** Permission and the switch are stored and tested before any code that can send a
-  request exists.
-- **Flows from stored state.** Flows for alerts and checks put state in storage and fire the worker's events, since the
-  60 seconds between requests can't be changed.
 
 ## Task List
 
@@ -44,7 +39,6 @@ An ordered index of the plan's keys. An issue starts when those it depends on ar
 - [ ] `car-judgement`: Judge a car as a whole (low)
 - [ ] `judgement-words`: Put a judgement into words (low)
 - [ ] `merge-car`: Merge a seen car into the stored cars, within the limits (high)
-- [ ] `search-address`: Check the address of a Sytner search (high)
 
 ### Checkpoint: Judging
 
@@ -84,27 +78,7 @@ An ordered index of the plan's keys. An issue starts when those it depends on ar
 - [ ] Stories S1 to S7 each have a flow that passes
 - [ ] A car with a thin list is never hidden, and one with a full list that lacks a must-have is hidden and counted
 
-### Phase 4: Automatic checks, off by default
-
-- [ ] `search-page-block`: Read cars from a search page's data block (medium)
-- [ ] `automatic-switch`: Keep automatic checks off without confirmed permission (high)
-- [ ] `automatic-form`: Turn automatic checks on in Settings, after confirming permission (high)
-- [ ] `search-address-field`: Give a saved model its search address (medium)
-- [ ] `request-once`: Make one request to Sytner within the limits (high)
-- [ ] `check-queue`: Run an automatic check from start to end (high)
-- [ ] `check-searches`: Store the cars of a checked search, and queue the best (high)
-- [ ] `check-car-pages`: Read queued car pages, and note strong new matches (high)
-- [ ] `alerts`: Alert the user to strong new matches (high)
-- [ ] `automatic-status`: Show in Settings how the last automatic check went (low)
-- [ ] `check-now`: Start a check with 'Check now' (high)
-
-### Checkpoint: Automatic checks
-
-- [ ] Without the tick they stay off, also after a restart, and nothing is requested
-- [ ] A refusal turns them off, and they stay off after a restart
-- [ ] The alert flow opens the car
-
-### Phase 5: The whole
+### Phase 4: The whole
 
 - [ ] `journey`: Prove the whole journey from a search to the shortlist (low)
 - [ ] `accessible-screens`: Prove that every screen works by keyboard, zoomed, light and dark (low)
@@ -120,13 +94,12 @@ An ordered index of the plan's keys. An issue starts when those it depends on ar
 | Risk                                                                             | Impact | Mitigation                                                                                                                               |
 | -------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Sample pages differ from the real site, which Build can't open                   | High   | The names and places come from two real pages, written down in the spec. Unreadable pages are said on screen. The owner tries it by hand |
-| A request is sent without permission, or too soon                                | High   | Off in any doubt, the time stored before sending, limits that nothing can change, and flows that fail on any unexpected request          |
 | One car's options are stored for another after a move within the site            | High   | `parseCarPage` checks whose block it is first, and `note-after-move` proves it in a flow                                                 |
 | Judging 1,000 cars against each other is slow                                    | Medium | The 200 ms test is in `car-judgement`, before any screen uses it. Normalised texts and groups of similar cars are worked out once        |
 | Labels break Sytner's layout or slow its page                                    | Medium | Shadow roots, changes gathered for 300 ms, only new or changed cards read, and a flow that clicks the card's own link                    |
 | Issues change the same files at the same time                                    | Medium | Those that share a file wait for each other, except for lines added to lists in `packages/shared/src/index.ts` and `messages.ts`         |
-| A flow can't press the toolbar button or a desktop alert                         | Medium | It fires that event in the worker with `dispatch`. If Chromium doesn't allow that, a unit test covers the listener and the PR says so    |
-| The word `fetch` in a content script, even in a comment, fails the package check | Low    | Only `request.ts` has it, and no file that `content.ts` imports may import that one                                                      |
+| A flow can't press the toolbar button                                            | Medium | It fires that event in the worker with `dispatch`. If Chromium doesn't allow that, a unit test covers the listener and the PR says so    |
+| The word `fetch` in a content script, even in a comment, fails the package check | Low    | Nothing in the extension makes a request, so no file needs the word                                                                      |
 
 ## Assumptions
 
@@ -134,13 +107,8 @@ An ordered index of the plan's keys. An issue starts when those it depends on ar
   matches stays, under that one.
 - **A gone car** gets no labels on its card, since its card doesn't bring it back. Its page's note says "This car is no
   longer for sale."
-- **A car that the user removed** keeps its labels on Sytner. It isn't queued by automatic checks, and isn't alerted.
+- **A car that the user removed** keeps its labels on Sytner.
 - **Old cars** are deleted when cars are next saved. Until then the shortlist leaves out those unseen for over 30 days.
-- **A page with a `__NEXT_DATA__` script that isn't JSON** counts as a refusal in an automatic check, like one without
-  the script. That's the careful reading.
-- **Turning automatic checks on** starts one at once only if the last was over 6 hours ago, by the same rule as opening
-  the browser. "Check now" is there for the rest.
-- **"Up to 10 cars"** in a check is for each search.
 - **The setting of the template** (`showTitle`) can go without a migration, since no version has been released.
 - **The manifest names Chrome 120** as its lowest version, which the spec asks for and the package check allows.
 - **More files than the spec names** are used in `apps/extension/src`, one for each topic. Those it names keep their roles.

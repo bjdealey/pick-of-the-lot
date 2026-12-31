@@ -17,12 +17,8 @@ Last reviewed: 2026-12-31.
 
 ## Access to Sytner
 
-- Only `https://www.sytner.co.uk/*`, and only `storage`, `alarms` and `notifications`.
-- With automatic checks off, the extension makes no request at all. They're off until the user confirms permission.
-- With them on: one request at a time, at least 60 seconds between two starts, at most 60 in any 24 hours, 30 seconds
-  for each, `GET` only, `credentials: 'omit'`. Never `/api/*`, and never another host.
-- A 401, 403, 429 or a security check turns them off. No retry, no disguise.
-- Only the worker makes a request. No code in a content script can.
+- Only `https://www.sytner.co.uk/*`, and no permission beyond those in `.factory/product.json`. V1 uses only `storage`.
+- The extension makes no request at all: not from the worker, a page or a content script.
 
 ## Security and privacy
 

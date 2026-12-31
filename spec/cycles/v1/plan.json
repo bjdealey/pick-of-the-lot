@@ -194,11 +194,10 @@
     {
       "key": "car-judgement",
       "title": "Judge a car as a whole",
-      "goal": "judge gives one car's score, must-have states, and whether it's hidden or a strong match, and a list of cars gets its order.",
+      "goal": "judge gives one car's score, must-have states and whether it's hidden, and a list of cars gets its order.",
       "acceptance": [
         "Each must-have is 'listed', 'missing' (read, full spec list), 'not-listed' (read, too thin) or 'unread'; only a car with a 'missing' one is hidden",
         "Score is clamp(90 - mileage + price - unjudged, 0, 100), with 5 points for each must-have that can't be judged and 15 at most",
-        "Strong needs all of: read, every must-have listed, a mileage and age, not heavy, compared at 5% or less above, and 80 or more; one test for each that fails",
         "The order is by score, then lower price, then id",
         "Judging 1,000 read cars of one model, each with 100 option lines, for 5 must-haves takes under 200 ms in a unit test"
       ],
@@ -219,7 +218,7 @@
     {
       "key": "judgement-words",
       "title": "Put a judgement into words",
-      "goal": "A judgement becomes the short labels for a card and the plain reasons for the shortlist, note and alerts, worded as in the spec.",
+      "goal": "A judgement becomes the short labels for a card and the plain reasons for the shortlist and note, worded as in the spec.",
       "acceptance": [
         "labelsFor gives up to three labels in the spec's order: missing or else not-listed with '+N' for more, then miles, then price; 'Looks good' only for a read car with every must-have listed and no other label",
         "A car that isn't read, and whose model has must-haves, also has 'Open to check options'",
@@ -247,7 +246,7 @@
       "goal": "Shared code works out what a newly seen car changes in the stored ones, and which stored cars are too old or too many to keep.",
       "acceptance": [
         "mergeCar keeps each stored field that the page leaves out, so a card never wipes the options, the registration date or the VAT flag; it keeps firstSeenAt and moves lastSeenAt",
-        "A new car starts with alertable false and removedByUser false, and a stored one keeps its alertable, alertedAt and removedByUser",
+        "A new car starts with removedByUser false, and a stored one keeps its removedByUser",
         "goneAt is cleared only by a car that comes with options, from a good read of its car page, and never by a card",
         "A car not seen for 30 days is dropped, tested on both sides of the boundary",
         "At most 1,000 cars and under 8 MB as JSON are kept, and the least recently seen go first"
@@ -267,34 +266,11 @@
       "areas": ["shared"]
     },
     {
-      "key": "search-address",
-      "title": "Check the address of a Sytner search",
-      "goal": "checkSearchAddress takes only addresses of Sytner's search, in a normal form, since the worker may request them later.",
-      "acceptance": [
-        "https://www.sytner.co.uk/search and addresses below it, such as /search/bmw/x5, are taken, with or without a query",
-        "Another scheme, host or path is refused, including /searching, /api/search, sytner.co.uk without www, and a path that leaves /search through '..' or its encoded form",
-        "A user name, a port or a fragment is refused",
-        "Text that isn't an address gives null, and spaces around an address are ignored"
-      ],
-      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/search-address.test.ts",
-      "likelyFiles": [
-        "packages/shared/src/search-address.ts",
-        "packages/shared/src/search-address.test.ts",
-        "packages/shared/src/index.ts"
-      ],
-      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
-      "dependsOn": ["option-wordings"],
-      "risk": "high",
-      "riskReason": "security boundary: decides which typed addresses can be requested",
-      "areas": ["shared"]
-    },
-    {
       "key": "save-models",
       "title": "Store saved models through the worker",
       "goal": "save-model and remove-model messages change the stored models safely, and removing a model removes its cars.",
       "acceptance": [
-        "An 11th model answers 'limit', and so does a 21st must-have or an 11th wording; an empty make or model, or a search address that checkSearchAddress refuses, answers 'invalid'; none of them writes",
-        "baselineDone and lastRead in the message are ignored: baselineDone is false for a new model and after its search address changes, and otherwise as stored",
+        "An 11th model answers 'limit', and so does a 21st must-have or an 11th wording; an empty make or model answers 'invalid'; none of them writes",
         "remove-model, and a changed make or model, delete the cars that then match no saved model, and no others",
         "The models parser drops a broken entry without losing the others, and a write keeps the fields it doesn't know",
         "Sending either message twice gives the same stored result as once"
@@ -308,7 +284,7 @@
         "apps/extension/src/stored.test.ts"
       ],
       "spec": "spec/interfaces.md#messages-to-the-worker",
-      "dependsOn": ["mileage-settings", "model-match", "search-address"],
+      "dependsOn": ["mileage-settings", "model-match"],
       "risk": "high",
       "riskReason": "deletes stored cars, and changes what is saved",
       "areas": ["extension"]
@@ -676,271 +652,6 @@
       "areas": ["extension"]
     },
     {
-      "key": "search-page-block",
-      "title": "Read cars from a search page's data block",
-      "goal": "The text of a search page gives its data block, and that gives the used cars in it and the search's total.",
-      "acceptance": [
-        "findDataBlock finds the __NEXT_DATA__ script in a page's text, whatever the order of its attributes, and gives null when it's absent or isn't JSON",
-        "parseSearchPage takes the first entry of initialResults whose results[0].hits is a list, and gives its cars and nbHits as the total",
-        "A hit without a valid id, make, model or price is dropped without losing the others, and one that isn't Used is left out",
-        "A block without that list gives 'unreadable', and nothing throws for missing, wrong or extra fields",
-        "The search key and other tokens in the block are never in the result"
-      ],
-      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/search-page.test.ts packages/shared/src/data-block.test.ts",
-      "likelyFiles": [
-        "packages/shared/src/data-block.ts",
-        "packages/shared/src/data-block.test.ts",
-        "packages/shared/src/search-page.ts",
-        "packages/shared/src/search-page.test.ts",
-        "packages/shared/src/index.ts"
-      ],
-      "spec": "spec/SPEC.md#what-it-reads-from-each-page",
-      "dependsOn": ["car-page-block"],
-      "risk": "medium",
-      "riskReason": "new parser of untrusted data from another party's site",
-      "areas": ["shared"]
-    },
-    {
-      "key": "automatic-switch",
-      "title": "Keep automatic checks off without confirmed permission",
-      "goal": "The worker stores whether permission is confirmed and whether automatic checks are on, and in any doubt they're off.",
-      "acceptance": [
-        "set-permission stores the date when confirmed; unconfirming clears it, turns the checks off and clears the queue and the waiting alerts in the same write",
-        "set-automatic with on answers 'off' and writes nothing without confirmed permission",
-        "The 'automatic' parser takes any value: a broken one is off and not confirmed, and 'on' without a date counts as off",
-        "Request times older than 24 hours are dropped, and those within it survive turning the checks off and on",
-        "Both messages can be sent twice with the same result"
-      ],
-      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/handle-automatic.test.ts apps/extension/src/stored.test.ts",
-      "likelyFiles": [
-        "apps/extension/src/handle-automatic.ts",
-        "apps/extension/src/handle-automatic.test.ts",
-        "apps/extension/src/messages.ts",
-        "apps/extension/src/stored.ts",
-        "apps/extension/src/stored.test.ts"
-      ],
-      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
-      "dependsOn": ["store-car-page"],
-      "risk": "high",
-      "riskReason": "the permission gate for contacting Sytner, and changes what is saved",
-      "areas": ["extension"]
-    },
-    {
-      "key": "automatic-form",
-      "title": "Turn automatic checks on in Settings, after confirming permission",
-      "goal": "Settings explains what automatic checks need, and lets the user turn them on only after confirming Sytner's permission.",
-      "acceptance": [
-        "The section says that Sytner's robots.txt disallows these pages, that the site may block the user's connection, and that written permission from Sytner is needed first",
-        "The switch can't be used until 'Sytner has given me permission to request these pages automatically' is ticked; the date is then shown",
-        "Unticking it turns the checks off at once, and the page shows that",
-        "The @smoke flow shows that without the tick they stay off, also over a restart of the worker, and that nothing is requested",
-        "A failed save says \"Couldn't save. Nothing was changed.\", and the boxes show what is stored"
-      ],
-      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/automatic-form.test.ts && pnpm build && pnpm e2e -- automatic-off",
-      "likelyFiles": [
-        "apps/extension/src/settings.html",
-        "apps/extension/src/settings.ts",
-        "apps/extension/src/automatic-form.ts",
-        "apps/extension/src/automatic-form.test.ts",
-        "apps/extension/e2e/automatic-off.spec.ts"
-      ],
-      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
-      "dependsOn": ["automatic-switch", "must-have-form"],
-      "risk": "high",
-      "riskReason": "the user's permission gate for contacting Sytner",
-      "areas": ["extension"]
-    },
-    {
-      "key": "search-address-field",
-      "title": "Give a saved model its search address",
-      "goal": "The user pastes the address of a filtered Sytner search for a model, so that automatic checks know what to read.",
-      "acceptance": [
-        "Each model has a field for its search address, saved in its normal form, and it can be emptied",
-        "An address that is refused isn't saved, and the field says why: another site or path, a user name, a port or a fragment",
-        "A model without an address says that it isn't checked automatically",
-        "The flow saves a path search and a query search, sees them again after a reload, and is refused an address on another host"
-      ],
-      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/models-form.test.ts && pnpm build && pnpm e2e -- search-address",
-      "likelyFiles": [
-        "apps/extension/src/settings.html",
-        "apps/extension/src/models-form.ts",
-        "apps/extension/src/models-form.test.ts",
-        "apps/extension/e2e/search-address.spec.ts"
-      ],
-      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
-      "dependsOn": ["automatic-form"],
-      "risk": "medium",
-      "riskReason": "input that the worker later requests, checked by existing code",
-      "areas": ["extension"]
-    },
-    {
-      "key": "request-once",
-      "title": "Make one request to Sytner within the limits",
-      "goal": "One function asks Sytner for one page, politely, and says what the answer means; another says whether a request may go now.",
-      "acceptance": [
-        "A request is a GET with credentials 'omit', redirect 'follow' and a 30 second timeout; an address that isn't a checked search or a car page with a checked id is never requested",
-        "401, 403, 429, any answer with a cf-mitigated header, and a 200 without a data block are 'refused'",
-        "404 and 410 for a car page are 'gone'; a 5xx, another status, a timeout, no network and an answer from another host are 'failed'; it never tries again",
-        "With the time passed in: under 60 seconds after the newest request is 'wait', exactly 60 is allowed, and 60 requests in the last 24 hours is 'limit'",
-        "The 60 seconds and the 60 requests are constants that no setting, message or stored value changes"
-      ],
-      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/request.test.ts",
-      "likelyFiles": ["apps/extension/src/request.ts", "apps/extension/src/request.test.ts"],
-      "spec": "spec/interfaces.md#requests-to-sytner-automatic-checks-only",
-      "dependsOn": ["search-page-block", "search-address"],
-      "risk": "high",
-      "riskReason": "sends requests to a site",
-      "areas": ["extension"]
-    },
-    {
-      "key": "check-queue",
-      "title": "Run an automatic check from start to end",
-      "goal": "With checks on, the worker requests each model's search every 6 hours, one job a minute, and every check ends in the same way.",
-      "acceptance": [
-        "'check' fires every 360 minutes, and at a start of the worker when the last was over 6 hours ago; it does nothing while off or while jobs are queued, and missing alarms are set again when the worker starts",
-        "A step stores the request's time before it sends, leaves the job when the newest time is under 60 seconds old, and two steps at once send one request",
-        "An empty queue, the limit, a failure, a refusal and turning off all go through one ending that clears the queue and alerts and stores lastResult",
-        "A refusal turns the checks off and stores refusedAt, and only set-automatic turns them on again",
-        "The @smoke flow answers a queued search with 403 and finds the checks off and the queue empty, also after a restart, with no second request"
-      ],
-      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/automatic.test.ts && pnpm build && pnpm e2e -- automatic-refused",
-      "likelyFiles": [
-        "apps/extension/src/automatic.ts",
-        "apps/extension/src/automatic.test.ts",
-        "apps/extension/src/handle-automatic.ts",
-        "apps/extension/src/worker.ts",
-        "apps/extension/e2e/automatic-refused.spec.ts"
-      ],
-      "spec": "spec/interfaces.md#requests-to-sytner-automatic-checks-only",
-      "dependsOn": ["automatic-switch", "request-once", "open-shortlist"],
-      "risk": "high",
-      "riskReason": "sends requests to a site by itself",
-      "areas": ["extension"]
-    },
-    {
-      "key": "check-searches",
-      "title": "Store the cars of a checked search, and queue the best",
-      "goal": "A search that an automatic check reads adds its cars to the shortlist and queues the car pages most worth reading.",
-      "acceptance": [
-        "The search's cars of saved models are stored through the one function for cars, and lastRead becomes, for example, 20 of 57",
-        "Up to 10 cars of that search that aren't read, gone or removed are queued, best score first, without repeats in the queue",
-        "A car is alertable only if this check saw it first and its model's baselineDone was already true; baselineDone becomes true after the search is read",
-        "An unreadable search is noted as the check's result, leaves baselineDone as it was, and the next job goes on",
-        "The flow starts with a queued search and finds its cars on the shortlist and their pages in the queue"
-      ],
-      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/check-search.test.ts && pnpm build && pnpm e2e -- automatic-search",
-      "likelyFiles": [
-        "apps/extension/src/check-search.ts",
-        "apps/extension/src/check-search.test.ts",
-        "apps/extension/src/automatic.ts",
-        "apps/extension/e2e/automatic-search.spec.ts",
-        "apps/extension/e2e/pages/search-block.html"
-      ],
-      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
-      "dependsOn": ["check-queue"],
-      "risk": "high",
-      "riskReason": "decides what is requested next, and changes what is saved",
-      "areas": ["extension"]
-    },
-    {
-      "key": "check-car-pages",
-      "title": "Read queued car pages, and note strong new matches",
-      "goal": "A queued car page is read like one the user opens, and a strong new match waits for the check's end to be alerted.",
-      "acceptance": [
-        "A good page stores the car through the same code as car-page-seen; gone, not used, 404 and 410 have the same result as in browse mode, and open Sytner tabs are told",
-        "A car joins 'alerts' only if it's alertable, strong, not alerted before, and this is the first read of its page",
-        "Each of these alone keeps a car out: baseline not done when first seen, first seen while browsing, read before, removed by the user, not strong",
-        "A later change of price, must-haves or numbers never adds a car",
-        "An unreadable page, or a block of another page, is noted as the check's result, and the next job goes on"
-      ],
-      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/check-car.test.ts",
-      "likelyFiles": [
-        "apps/extension/src/check-car.ts",
-        "apps/extension/src/check-car.test.ts",
-        "apps/extension/src/automatic.ts",
-        "apps/extension/src/handle-car-page.ts"
-      ],
-      "spec": "spec/SPEC.md#s9-get-an-alert",
-      "dependsOn": ["check-searches", "labels-refresh"],
-      "risk": "high",
-      "riskReason": "sends requests to a site, and changes what is saved",
-      "areas": ["extension"]
-    },
-    {
-      "key": "alerts",
-      "title": "Alert the user to strong new matches",
-      "goal": "When a check ends, the user gets a desktop alert for each strong new match, and a click opens the car.",
-      "acceptance": [
-        "One to three matches give one alert each, with model, price, mileage and the best reason; more than three give one alert that opens the shortlist",
-        "alertedAt is stored before an alert is sent, so a worker that stops between the two never repeats one",
-        "Alerts are sent at every ending of a check, except that they're dropped when the user turned the checks off",
-        "A click opens the car page, built from the checked id in the alert's own id, or the shortlist, also after a restart of the worker",
-        "The @smoke flow starts from stored state with a baseline done and a new car's page queued, fires the alarm, and opens the car from the alert"
-      ],
-      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/alerts.test.ts && pnpm build && pnpm e2e -- alert.spec",
-      "likelyFiles": [
-        "apps/extension/src/alerts.ts",
-        "apps/extension/src/alerts.test.ts",
-        "apps/extension/src/automatic.ts",
-        "apps/extension/src/worker.ts",
-        "apps/extension/e2e/alert.spec.ts"
-      ],
-      "spec": "spec/SPEC.md#s9-get-an-alert",
-      "dependsOn": ["check-car-pages"],
-      "risk": "high",
-      "riskReason": "changes what is saved, and acts at each end of a check",
-      "areas": ["extension"]
-    },
-    {
-      "key": "automatic-status",
-      "title": "Show in Settings how the last automatic check went",
-      "goal": "Settings says when the last check was, what came of it, and whether a search has more cars than were read.",
-      "acceptance": [
-        "Each stored result has its own plain text with the time of the last check, and no check yet has one too",
-        "After a refusal it says 'Sytner refused on <date>, so automatic checks are off', and the user can turn them on again",
-        "A model whose search has more cars than were read says 'Read 20 of 57. Narrow the search or sort it.'",
-        "The texts follow changes in storage without a reload, and are told to a screen reader",
-        "The flow sees a refusal, a good result and 'Read 20 of 57' from stored state"
-      ],
-      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/automatic-form.test.ts && pnpm build && pnpm e2e -- automatic-status",
-      "likelyFiles": [
-        "apps/extension/src/settings.html",
-        "apps/extension/src/automatic-form.ts",
-        "apps/extension/src/automatic-form.test.ts",
-        "apps/extension/src/models-form.ts",
-        "apps/extension/e2e/automatic-status.spec.ts"
-      ],
-      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
-      "dependsOn": ["search-address-field", "check-searches"],
-      "risk": "low",
-      "riskReason": "texts of one screen, from stored state",
-      "areas": ["extension"]
-    },
-    {
-      "key": "check-now",
-      "title": "Start a check with 'Check now'",
-      "goal": "The user starts an automatic check from Settings without waiting for its usual time, within the same limits.",
-      "acceptance": [
-        "check-now answers 'off' and requests nothing while the checks are off or permission isn't confirmed",
-        "Its first request goes at once when the limits allow, and otherwise waits for the next step; the 60 seconds and 60 a day hold",
-        "While a check has jobs left no other starts, and the button says 'Checking' and does nothing",
-        "The flow presses the button with checks on, sees the search read and 'Checking' shown, and presses again without a second request"
-      ],
-      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/automatic.test.ts && pnpm build && pnpm e2e -- check-now",
-      "likelyFiles": [
-        "apps/extension/src/automatic.ts",
-        "apps/extension/src/automatic.test.ts",
-        "apps/extension/src/handle-automatic.ts",
-        "apps/extension/src/automatic-form.ts",
-        "apps/extension/e2e/check-now.spec.ts"
-      ],
-      "spec": "spec/SPEC.md#s8-automatic-checks-off-by-default",
-      "dependsOn": ["automatic-status", "alerts"],
-      "risk": "high",
-      "riskReason": "sends requests to a site",
-      "areas": ["extension"]
-    },
-    {
       "key": "journey",
       "title": "Prove the whole journey from a search to the shortlist",
       "goal": "One flow shows the spec's first success criterion: a saved model, one search and three car pages give a ranked shortlist with reasons.",
@@ -983,7 +694,7 @@
         "apps/extension/src/car-note.ts"
       ],
       "spec": "spec/SPEC.md#screens-and-what-they-do-when-things-go-wrong",
-      "dependsOn": ["remove-car", "check-now", "labels-refresh"],
+      "dependsOn": ["remove-car", "labels-refresh"],
       "risk": "low",
       "riskReason": "styles and tests of existing screens",
       "areas": ["extension"]

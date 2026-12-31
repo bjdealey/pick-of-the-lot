@@ -15,25 +15,25 @@
     "id": "D3",
     "severity": "major",
     "problem": "Path searches such as /search/<make>/<model> were refused",
-    "resolution": "Fixed: accepted, and other forms are refused by name."
+    "resolution": "Fixed: accepted, and other forms are refused by name. Automatic checks and alerts were later left out of V1, so this no longer applies."
   },
   {
     "id": "D4",
     "severity": "major",
     "problem": "'New' wasn't defined, so old cars could be alerted",
-    "resolution": "Fixed: Car.alertable, when the baseline is done, and one judging per car for alerts."
+    "resolution": "Fixed: Car.alertable, when the baseline is done, and one judging per car for alerts. Automatic checks and alerts were later left out of V1, so this no longer applies."
   },
   {
     "id": "D5",
     "severity": "major",
     "problem": "Pending alerts and jobs weren't settled for each ending of a check",
-    "resolution": "Fixed: one ending for all, and no check starts during another."
+    "resolution": "Fixed: one ending for all, and no check starts during another. Automatic checks and alerts were later left out of V1, so this no longer applies."
   },
   {
     "id": "D6",
     "severity": "major",
     "problem": "A security check sent with status 200 counted as unreadable",
-    "resolution": "Fixed: a page without a data block is a refusal."
+    "resolution": "Fixed: a page without a data block is a refusal. Automatic checks and alerts were later left out of V1, so this no longer applies."
   },
   {
     "id": "D7",
@@ -57,7 +57,7 @@
     "id": "D10",
     "severity": "minor",
     "problem": "The gap of 60 seconds rested on alarm timing",
-    "resolution": "Fixed: each step checks the newest request time."
+    "resolution": "Fixed: each step checks the newest request time. Automatic checks and alerts were later left out of V1, so this no longer applies."
   },
   {
     "id": "D11",
@@ -81,6 +81,6 @@
     "id": "D14",
     "severity": "minor",
     "problem": "The alert flow couldn't be done within a flow's time limit",
-    "resolution": "Fixed: it starts from stored state, and the gap is unit tested and never configurable."
+    "resolution": "Fixed: it starts from stored state, and the gap is unit tested and never configurable. Automatic checks and alerts were later left out of V1, so this no longer applies."
   }
 ]

@@ -82,6 +82,9 @@ Later the same day, Sytner's security service blocked a plain request for `robot
   permission. Until then the extension requests nothing from Sytner by itself.
 - The user saves a results page and a car's page by hand, to show their structure. Those files never go in the repo.
 
+- Later still, for the budget, the user left the automatic checks and alerts **out of V1**. They can be added as a feature once Sytner
+  has given permission.
+
 Where this differs from what is above, this wins.
 
 ## Out of scope
