@@ -11,6 +11,7 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+export * from './merge.ts';
 export * from './options.ts';
 export * from './starter-wordings.ts';
 export * from './types.ts';
