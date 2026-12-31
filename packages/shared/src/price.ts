@@ -78,15 +78,10 @@ function adjustedPrice(car: Facts, similar: Facts): number {
 }
 
 /** How much more than expected is fair for having more option lines than the similar cars. */
-function specAllowance(car: Facts, similar: readonly Facts[]): number {
+function specAllowance(car: Facts, theirs: Float64Array): number {
   const { allowancePerOptionLine, maxAllowance, minSimilarForAllowance } = priceRules;
-  if (car.lines === null) return 0;
-  const theirs = new Float64Array(similar.length);
-  let full = 0;
-  for (const { lines } of similar) if (lines !== null) theirs[full++] = lines;
-  if (full < minSimilarForAllowance) return 0;
-  const more = car.lines - median(theirs.subarray(0, full));
-  return clamp(allowancePerOptionLine * more, 0, maxAllowance);
+  if (car.lines === null || theirs.length < minSimilarForAllowance) return 0;
+  return clamp(allowancePerOptionLine * (car.lines - median(theirs)), 0, maxAllowance);
 }
 
 /** The points to add for a difference: under 0 for a price above the expected one. */
@@ -126,23 +121,37 @@ function comparablesByKind(all: readonly Car[], now: number): Map<string, Compar
 /** comparePrice, ready for many cars: the stored cars are gone through once, not once for each. */
 export function priceComparer(all: readonly Car[], now: number): (car: Car) => Judgement['price'] {
   const byKind = comparablesByKind(all, now);
+  // Filled anew for each car: making arrays for each car of a long list is slow.
+  const prices = new Float64Array(all.length);
+  const lineCounts = new Float64Array(all.length);
   return (car) => {
     if (car.priceExcludesVat) return { kind: 'excludes-vat' };
     const facts = factsOf(car, now);
     if (!facts) return { kind: 'no-facts' };
 
     const { minSimilar, poundsRoundedTo } = priceRules;
-    const others = (kind: string) => (byKind.get(kind) ?? []).filter(({ id }) => id !== car.id);
+    /** Puts what the other cars of a kind say into the arrays, and counts them. */
+    const gather = (kind: string) => {
+      let similar = 0;
+      let full = 0;
+      for (const other of byKind.get(kind) ?? []) {
+        if (other.id === car.id) continue;
+        prices[similar++] = adjustedPrice(facts, other);
+        if (other.lines !== null) lineCounts[full++] = other.lines;
+      }
+      return { similar, full };
+    };
     // A variant that isn't known can't be said to be the same as another.
-    const ofVariant = asWords(car.variant) ? others(kindOf(car.make, car.model, car.variant)) : [];
-    const anyVersion = ofVariant.length < minSimilar;
-    const similar = anyVersion ? others(kindOf(car.make, car.model)) : ofVariant;
-    if (similar.length < minSimilar) return { kind: 'too-few', similar: similar.length };
+    let found = asWords(car.variant)
+      ? gather(kindOf(car.make, car.model, car.variant))
+      : { similar: 0, full: 0 };
+    const anyVersion = found.similar < minSimilar;
+    if (anyVersion) found = gather(kindOf(car.make, car.model));
+    const { similar, full } = found;
+    if (similar < minSimilar) return { kind: 'too-few', similar };
 
-    const adjusted = new Float64Array(similar.length);
-    similar.forEach((other, i) => (adjusted[i] = adjustedPrice(facts, other)));
-    const expected = median(adjusted);
-    const allowed = expected * (1 + specAllowance(facts, similar));
+    const expected = median(prices.subarray(0, similar));
+    const allowed = expected * (1 + specAllowance(facts, lineCounts.subarray(0, full)));
     // Rounded so that a price exactly 5% out doesn't come to a hair more.
     const diff = Math.round((car.price / allowed - 1) * 1e9) / 1e9;
     return {
@@ -150,7 +159,7 @@ export function priceComparer(all: readonly Car[], now: number): (car: Car) => J
       diff,
       // Adding 0 turns -0 into 0.
       pounds: Math.round((car.price - allowed) / poundsRoundedTo) * poundsRoundedTo + 0,
-      similar: similar.length,
+      similar,
       anyVersion,
       points: pointsFor(diff),
     };
