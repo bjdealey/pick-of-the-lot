@@ -57,23 +57,26 @@ few chosen models by must-have options, mileage for age, and price for spec, and
 
 - On a car page of a saved model, the extension stores the car's facts and options from the data block.
 - A small note in the corner then says what it found: "110 options read. Missing: panoramic roof." It can be closed.
-- The data block is used only if its `vehicleDetails.id` is the id in the address. When the user has moved within the
-  site, it can be an earlier page's: the note then says "Reload this page to read this car's options", with a Reload
+- The data block is used only if it belongs to this page: its `page` is `/vehicle-details/[[...id]]` and its `query.id[0]` is the id in the
+  address. This is checked before anything else. When the user has moved within the site, the block is still the one of the page that was
+  loaded first, such as the search or another car: the note then says "Reload this page to read this car's options", with a Reload
   button. The extension never reloads by itself.
-- If the data block says that the car is unavailable or not found, the car is marked gone and leaves the shortlist.
+- If the data block says that the car is unavailable or not found, the car is marked gone and leaves the shortlist and
+  the price comparisons. Its card doesn't bring it back; only a later good read of its car page does.
 - With no saved models, no note is shown.
 
 ### S5. See labels in Sytner's results
 
-- Each card of a saved model gets up to three short labels, in this order: `Missing: <first must-have>` (`+2` if
-  more), `Heavy miles` or `High miles`, `Pricey for spec` or `Good price`. With none of them, and the car read: `Looks good`.
+- Each card of a saved model gets up to three short labels, in this order: `Missing: <first must-have>` (`+2` if more), or else
+  `Not listed: <first must-have>` (the same); `Heavy miles` or `High miles`; `Pricey for spec` or `Good price`. With none of them, the car read
+  and every must-have listed: `Looks good`.
 - A car that isn't read, and whose model has must-haves, also has `Open to check options`.
 - Labels never cover or block Sytner's own links and buttons, and Sytner's order isn't changed.
-- They change when a setting changes, without a reload.
+- They change without a reload when a model or a setting changes, and when a car is read in another tab.
 
 ### S6. Open the shortlist
 
-- The toolbar button opens the shortlist page, or brings it to the front if it's open.
+- The toolbar button opens the shortlist page, or brings it to the front if it's open. The page always has a Settings button.
 - It lists the cars of all saved models, best score first, and can be narrowed to one model.
 - Each car shows make, model, variant, year, mileage, price, dealer, when it was last seen, its score and its reasons.
   Its title opens the car page in a new tab.
@@ -84,7 +87,7 @@ few chosen models by must-have options, mileage for age, and price for spec, and
 - "Ex-demonstrator" is noted when the listing says so, and doesn't change the score. "Reserved" is noted too.
 - A car not seen for 7 days shows "Not seen for N days, may be sold". After 30 days it's deleted.
 - The user can remove a car from the shortlist. It stays away, also when seen again, until "Show removed cars" is
-  used to put it back.
+  used to put it back. This lasts as long as the car is stored: a car deleted after 30 days unseen, and then seen again, is a new one.
 
 ### S7. Change the mileage numbers
 
@@ -99,23 +102,29 @@ few chosen models by must-have options, mileage for age, and price for spec, and
 - They can be turned on only after ticking "Sytner has given me permission to request these pages automatically". The
   date is stored and shown. Unticking it turns them off at once and clears the queue.
 - For each saved model, the user pastes the address of a Sytner search that they've filtered and sorted. It must be
-  `https://www.sytner.co.uk/search`, with or without a query. A model without one isn't checked.
+  `https://www.sytner.co.uk/search`, or an address below it such as `/search/<make>/<model>`, with or without a query. Another path or host, a user name, a port or a
+  fragment is refused, and the field says why. A model without one isn't checked.
 - Every 6 hours while the browser is open, and when it opens if the last check was over 6 hours ago, the extension
   requests each search address once. It reads the 20 cars in the data block, then queues the car pages of up to 10
   cars that it hasn't read, best score first.
 - It makes at most one request a minute and 60 in any 24 hours, without cookies, and never two at once.
 - If a search has more cars than were read, Settings says so: "Read 20 of 57. Narrow the search or sort it."
-- **A refusal ends it.** After a 401, 403 or 429, or a page that is a security check, automatic checks turn off, the
+- **A refusal ends it.** After a 401, 403 or 429, or a page that is a security check (which any page without a data block is taken for), automatic checks turn off, the
   queue is cleared, and Settings says "Sytner refused on <date>, so automatic checks are off". Only the user can turn
   them on again. The extension never retries, hides what it is, or looks for another way in.
 - On a 5xx, a timeout after 30 seconds or no network, that check stops, and the next one is at its usual time.
-- "Check now" starts a check, within the same limits.
+- "Check now" starts a check, and its first request goes at once if the limits allow. While a check has jobs left, no other starts, and the
+  button says "Checking".
+- However a check ends, the same is done: its alerts are sent, the queue is cleared and the result is stored.
 
 ### S9. Get an alert
 
 - Alerts come only from automatic checks. A strong match is a car that is read, has every must-have listed, isn't
   heavy on miles, has a price comparison of at most 5% above similar cars, and scores 80 or more.
-- Each car is alerted once at most. The first check of a saved model alerts nothing: those cars aren't new.
+- Only a new car is alerted: one that an automatic check saw first, after an earlier check had read that model's search. So the first check of a
+  saved model, or of a changed search address, alerts nothing, and neither do the cars it found, whenever their pages are read.
+- A car is judged for an alert once, when a check reads its page. A later change of price, must-haves or numbers doesn't alert it, and
+  no car is alerted twice while it's stored.
 - One alert shows model, price, mileage and the best reason, and opens the car page. Over 3 in one check become one
   alert that opens the shortlist.
 
@@ -134,6 +143,9 @@ All of this is pure code in `packages/shared`, with the time passed in. `clamp(x
 | above normal | `20 × (perYear − normal) / (heavy − normal)` | "About 12,000 miles a year: high" (`High miles`)   |
 | above heavy  | `min(40, 20 + 4 × (perYear − heavy) / 1000)` | "About 19,000 miles a year: heavy" (`Heavy miles`) |
 
+A car without a mileage has 0 points and "Mileage not listed"; one without a year or date has "Age not listed". Such a car isn't compared on
+price ("Can't be compared without its mileage and age"), isn't used as a similar car, and is never a strong match.
+
 **Price for spec.** Compared only with other stored cars that are used, not gone, priced with VAT and seen in the last
 30 days. That is Sytner's prices, not the market's.
 
@@ -144,7 +156,7 @@ All of this is pure code in `packages/shared`, with the time passed in. `clamp(x
    much more this car has than the similar one. The expected price is their median.
 3. If this car and at least 5 of the similar ones have a full spec list, it's allowed `clamp(0.5% × (its number of
 option lines − their median number), 0%, 5%)` more.
-4. `diff = price / (expected × (1 + allowance)) − 1`.
+4. `diff = price / (expected × (1 + allowance)) − 1`. The pounds in the reason are `price − expected × (1 + allowance)`, to the nearest £100.
 
 | `diff`    | Points                  | Reason shown, with the number of similar cars               |
 | --------- | ----------------------- | ----------------------------------------------------------- |
@@ -196,7 +208,7 @@ Seen on 2026-12-31 in two pages that the user saved. Class names end in a hash t
 
 The search page's data block holds only its first 20 cars, so cards are read from the page itself.
 
-**A car page's data block**, `props.pageProps`: `vehicleNotFound`, and in `vehicleDetails`: `id`, `make`, `model`,
+**A car page's data block**: at the top, `page` and `query.id[0]`, which say whose block it is. In `props.pageProps`: `vehicleNotFound`, and in `vehicleDetails`: `id`, `make`, `model`,
 `variant`, `year`, `mileage`, `dateFirstRegistered`, `newOrUsed`, `pricing.sellingPrice`, `isPriceExcludingVat`,
 `isUnavailable`, `isReserved`, `dealership.name`, `vehicleTags[].tagName`, and the option lines in `highlights`,
 `packs`, `security`, `driverConvenience`, `exterior`, `interior` and `entertainment`, all lists of texts.
@@ -226,7 +238,8 @@ tokens in those blocks, and anything from an account page.
   data block. A later good read of the same kind clears it.
 - Every screen works with the keyboard and a screen reader, at 200% zoom, and in light and dark. No meaning is carried
   by colour alone.
-- If storage fails, the page says "Couldn't save. Nothing was changed." and keeps what was typed.
+- If storage fails, the page says "Couldn't save. Nothing was changed." and keeps what was typed. If saving cars while
+  browsing fails, the shortlist says "Couldn't save new cars since <date>" until a save works.
 
 ## Tech stack
 
@@ -278,6 +291,8 @@ export function milesPerYear(car: Car, now: Date): number | null {
 - **Flows (Playwright):** one for each story, on sample pages. The main ones are `@smoke`: add a model and see labels;
   open a car and see it on the shortlist; a hidden car is counted and shown; automatic checks stay off without the
   tick; a 403 turns them off; an alert opens the car.
+- **The alert flow** starts from stored state: a model whose baseline is done, a new car's page queued, and older request times. The worker's
+  alarm is then fired by the flow. The 60 seconds between requests are never made configurable, and are tested in a unit test with the time passed in.
 - **Browse mode sends nothing:** in every flow with automatic checks off, an unexpected request already fails the flow.
 - **By hand, by the owner, before each release:** on the real site, since a sample page can't show that it changed.
 

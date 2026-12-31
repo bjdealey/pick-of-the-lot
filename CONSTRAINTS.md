@@ -35,14 +35,14 @@ Last reviewed: 2026-12-31.
 
 ## Numbers
 
-| What           | Limit                                                                   | Why                                   | Checked by                 |
-| -------------- | ----------------------------------------------------------------------- | ------------------------------------- | -------------------------- |
-| Types and lint | 0 errors                                                                | The template's bar                    | `pnpm factory:check`       |
-| Package        | 0 problems                                                              | What the owner approved               | `check-package.mjs`, in CI |
-| Judging a list | 1,000 cars in under 200 ms in Node                                      | The shortlist opens without a wait    | a unit test, `pnpm test`   |
-| Reading cards  | Changes are gathered for 300 ms, and only new or changed cards are read | Sytner's page must stay smooth        | a unit test, `pnpm test`   |
-| Stored cars    | 1,000 at most, least recently seen deleted first                        | Under the 10 MB that `storage` allows | a unit test, `pnpm test`   |
-| Option lines   | 300 for each car, 300 characters for each                               | One odd page can't fill the storage   | a unit test, `pnpm test`   |
+| What           | Limit                                                                          | Why                                   | Checked by                 |
+| -------------- | ------------------------------------------------------------------------------ | ------------------------------------- | -------------------------- |
+| Types and lint | 0 errors                                                                       | The template's bar                    | `pnpm factory:check`       |
+| Package        | 0 problems                                                                     | What the owner approved               | `check-package.mjs`, in CI |
+| Judging a list | 1,000 cars in under 200 ms in Node                                             | The shortlist opens without a wait    | a unit test, `pnpm test`   |
+| Reading cards  | Changes are gathered for 300 ms, and only new or changed cards are read        | Sytner's page must stay smooth        | a unit test, `pnpm test`   |
+| Stored cars    | 1,000 at most and `cars` under 8 MB as JSON, least recently seen deleted first | Under the 10 MB that `storage` allows | a unit test, `pnpm test`   |
+| Option lines   | 300 for each car, 300 characters for each                                      | One odd page can't fill the storage   | a unit test, `pnpm test`   |
 
 ## Tests
 

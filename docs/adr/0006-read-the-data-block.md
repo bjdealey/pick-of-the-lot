@@ -9,7 +9,7 @@ with each build. A car page shows only its highlights at first. The rest of its 
 
 ## Decision
 
-- **Car pages:** the data block, and only when its id is the one in the address.
+- **Car pages:** the data block, and only when its own `page` and `query.id` are those of the address.
 - **Results:** the cards, by their `data-vehicle-*` attributes. The block has only the first 20 cars, and "Show more" adds others.
 
 ## Alternatives
