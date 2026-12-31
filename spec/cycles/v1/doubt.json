@@ -1,0 +1,86 @@
+[
+  {
+    "id": "D1",
+    "severity": "blocking",
+    "problem": "A block left from another page was read as unreadable or as a gone car",
+    "resolution": "Fixed: the block's own page and query id are checked first, and give 'other-page'."
+  },
+  {
+    "id": "D2",
+    "severity": "blocking",
+    "problem": "A read car with a thin list was labelled 'Looks good'",
+    "resolution": "Fixed: a 'Not listed' label, 'Looks good' only when every must-have is listed, and Judgement.read."
+  },
+  {
+    "id": "D3",
+    "severity": "major",
+    "problem": "Path searches such as /search/<make>/<model> were refused",
+    "resolution": "Fixed: accepted, and other forms are refused by name. Automatic checks and alerts were later left out of V1, so this no longer applies."
+  },
+  {
+    "id": "D4",
+    "severity": "major",
+    "problem": "'New' wasn't defined, so old cars could be alerted",
+    "resolution": "Fixed: Car.alertable, when the baseline is done, and one judging per car for alerts. Automatic checks and alerts were later left out of V1, so this no longer applies."
+  },
+  {
+    "id": "D5",
+    "severity": "major",
+    "problem": "Pending alerts and jobs weren't settled for each ending of a check",
+    "resolution": "Fixed: one ending for all, and no check starts during another. Automatic checks and alerts were later left out of V1, so this no longer applies."
+  },
+  {
+    "id": "D6",
+    "severity": "major",
+    "problem": "A security check sent with status 200 counted as unreadable",
+    "resolution": "Fixed: a page without a data block is a refusal. Automatic checks and alerts were later left out of V1, so this no longer applies."
+  },
+  {
+    "id": "D7",
+    "severity": "major",
+    "problem": "Car had no field for 'gone'",
+    "resolution": "Fixed: Car.goneAt, and what clears it."
+  },
+  {
+    "id": "D8",
+    "severity": "major",
+    "problem": "Labels stayed old after a car was read in another tab, and the tab list was lost with the worker",
+    "resolution": "Fixed: sent after each read, to tabs found with tabs.query."
+  },
+  {
+    "id": "D9",
+    "severity": "minor",
+    "problem": "Unknown mileage or year, and the pounds in a reason, weren't defined",
+    "resolution": "Fixed: both are in 'How a car is judged' and in the types."
+  },
+  {
+    "id": "D10",
+    "severity": "minor",
+    "problem": "The gap of 60 seconds rested on alarm timing",
+    "resolution": "Fixed: each step checks the newest request time. Automatic checks and alerts were later left out of V1, so this no longer applies."
+  },
+  {
+    "id": "D11",
+    "severity": "minor",
+    "problem": "Removed and alerted marks are lost when a car is deleted",
+    "resolution": "Fixed by wording: both last while the car is stored."
+  },
+  {
+    "id": "D12",
+    "severity": "minor",
+    "problem": "The car limits could go over the storage limit",
+    "resolution": "Fixed: 8 MB limit on stored cars, and a failed save shows on the shortlist."
+  },
+  {
+    "id": "D13",
+    "severity": "minor",
+    "problem": "No way from the shortlist to Settings after the first model",
+    "resolution": "Fixed: the shortlist always has a Settings button."
+  },
+  {
+    "id": "D14",
+    "severity": "minor",
+    "problem": "The alert flow couldn't be done within a flow's time limit",
+    "resolution": "Fixed: it starts from stored state, and the gap is unit tested and never configurable. Automatic checks and alerts were later left out of V1, so this no longer applies."
+  }
+]
