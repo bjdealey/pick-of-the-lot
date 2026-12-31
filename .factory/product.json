@@ -1,0 +1,25 @@
+{
+  "name": "pick-of-the-lot",
+  "title": "Pick of the Lot",
+  "owner": "bjdealey",
+  "repo": "bjdealey/pick-of-the-lot",
+  "description": "Browser extension that ranks used cars on sytner.co.uk by must-have options, mileage for age, and price for spec",
+  "factoryRepo": "bjdealey/factory",
+  "platforms": [
+    "extension"
+  ],
+  "extension": {
+    "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0qCIgQ6aE5cEaz2UCTuXBUtVznBQ/MiNsazLIKHTFGBhfDCOMzOVjSAJUSjj/3zuELs4+5n+cpMlmzxUe8BFURW0vy7l1sg4YkXgbwF2HDtqY3urWDYwgBE31FPKLQ7PDiF+npwxvYgBXV6yf4K0e7CJc9KiQcNao8CxUyeyI7zRvGHKlBZ39wXcn+wLgIxWgRNqW9Byy3EwOacLzjqFe4Eu1fRyFcB+XisXeXs1UdANz0OFLwRToXsidHfyJ7FZZR5l+dfk/ha6pmnyyoezRGO8ccjT2l3IOW0R2RljONuo4IEgnk53z4NHM/B1Wf5wT+AEViCOWFc7WctRcVSPWQIDAQAB",
+    "sites": [
+      "https://www.sytner.co.uk/*"
+    ],
+    "permissions": [
+      "storage",
+      "alarms",
+      "notifications"
+    ]
+  },
+  "visibility": "public",
+  "factoryVersion": "0.13.0",
+  "createdAt": "2026-12-31T21:35:55.840Z"
+}
