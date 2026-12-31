@@ -24,21 +24,21 @@ It sends no request. Automatic checks and alerts are out of scope.
 
 ## Task List
 
-An ordered index of the plan's keys. An issue starts when those it depends on are merged.
+An ordered index of the issues. An issue starts when those it depends on are merged.
 
 ### Phase 1: Judging, and a safe way to save
 
-- [ ] `remove-badge`: Take the template's title badge off the site (low)
-- [ ] `option-wordings`: Match a must-have's wordings against option lines (low)
-- [ ] `worker-messages`: Save the mileage numbers through the worker, the only writer (high)
-- [ ] `mileage-settings`: Change the mileage numbers in Settings (high)
-- [ ] `car-page-block`: Read a car from its page's data block (medium)
-- [ ] `model-match`: Find the saved model that a car belongs to (low)
-- [ ] `mileage-judgement`: Judge a car's mileage for its age (low)
-- [ ] `price-comparison`: Compare a car's price with similar cars (low)
-- [ ] `car-judgement`: Judge a car as a whole (low)
-- [ ] `judgement-words`: Put a judgement into words (low)
-- [ ] `merge-car`: Merge a seen car into the stored cars, within the limits (high)
+- [ ] #2: Take the template's title badge off the site (low)
+- [ ] #3: Match a must-have's wordings against option lines (low)
+- [ ] #4: Save the mileage numbers through the worker, the only writer (high)
+- [ ] #5: Change the mileage numbers in Settings (high)
+- [ ] #6: Read a car from its page's data block (medium)
+- [ ] #7: Find the saved model that a car belongs to (low)
+- [ ] #8: Judge a car's mileage for its age (low)
+- [ ] #9: Compare a car's price with similar cars (low)
+- [ ] #10: Judge a car as a whole (low)
+- [ ] #11: Put a judgement into words (low)
+- [ ] #12: Merge a seen car into the stored cars, within the limits (high)
 
 ### Checkpoint: Judging
 
@@ -48,13 +48,13 @@ An ordered index of the plan's keys. An issue starts when those it depends on ar
 
 ### Phase 2: Follow a model, and see labels
 
-- [ ] `save-models`: Store saved models through the worker (high)
-- [ ] `model-form`: Add, edit and remove models in Settings (medium)
-- [ ] `must-have-form`: Set a model's must-haves in Settings (low)
-- [ ] `read-cards`: Read the cards on a Sytner results page (medium)
-- [ ] `store-cards`: Store the cars seen on cards, and answer with their labels (high)
-- [ ] `card-labels`: Show labels on the cards in Sytner's results (medium)
-- [ ] `later-cards`: Read and label cards that appear later (medium)
+- [ ] #13: Store saved models through the worker (high)
+- [ ] #14: Add, edit and remove models in Settings (medium)
+- [ ] #15: Set a model's must-haves in Settings (low)
+- [ ] #16: Read the cards on a Sytner results page (medium)
+- [ ] #17: Store the cars seen on cards, and answer with their labels (high)
+- [ ] #18: Show labels on the cards in Sytner's results (medium)
+- [ ] #19: Read and label cards that appear later (medium)
 
 ### Checkpoint: Labels
 
@@ -63,15 +63,15 @@ An ordered index of the plan's keys. An issue starts when those it depends on ar
 
 ### Phase 3: Car pages and the shortlist
 
-- [ ] `store-car-page`: Store what a car page says (high)
-- [ ] `car-page-note`: Show a note on a car page with what was read (medium)
-- [ ] `note-after-move`: Ask for a reload after a move within the site (medium)
-- [ ] `labels-refresh`: Refresh labels when a model, a setting or a car changes (medium)
-- [ ] `shortlist-page`: List the cars of all saved models, best first (medium)
-- [ ] `open-shortlist`: Open the shortlist from the toolbar button (low)
-- [ ] `hidden-cars`: Hide cars that lack a must-have, behind a count (low)
-- [ ] `shortlist-notices`: Say on the shortlist when it's empty, old or incomplete (low)
-- [ ] `remove-car`: Remove a car from the shortlist (high)
+- [ ] #20: Store what a car page says (high)
+- [ ] #21: Show a note on a car page with what was read (medium)
+- [ ] #22: Ask for a reload after a move within the site (medium)
+- [ ] #23: Refresh labels when a model, a setting or a car changes (medium)
+- [ ] #24: List the cars of all saved models, best first (medium)
+- [ ] #25: Open the shortlist from the toolbar button (low)
+- [ ] #26: Hide cars that lack a must-have, behind a count (low)
+- [ ] #27: Say on the shortlist when it's empty, old or incomplete (low)
+- [ ] #28: Remove a car from the shortlist (high)
 
 ### Checkpoint: Browse mode is complete
 
@@ -80,8 +80,8 @@ An ordered index of the plan's keys. An issue starts when those it depends on ar
 
 ### Phase 4: The whole
 
-- [ ] `journey`: Prove the whole journey from a search to the shortlist (low)
-- [ ] `accessible-screens`: Prove that every screen works by keyboard, zoomed, light and dark (low)
+- [ ] #29: Prove the whole journey from a search to the shortlist (low)
+- [ ] #30: Prove that every screen works by keyboard, zoomed, light and dark (low)
 
 ### Checkpoint: Complete
 
@@ -94,8 +94,8 @@ An ordered index of the plan's keys. An issue starts when those it depends on ar
 | Risk                                                                             | Impact | Mitigation                                                                                                                               |
 | -------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Sample pages differ from the real site, which Build can't open                   | High   | The names and places come from two real pages, written down in the spec. Unreadable pages are said on screen. The owner tries it by hand |
-| One car's options are stored for another after a move within the site            | High   | `parseCarPage` checks whose block it is first, and `note-after-move` proves it in a flow                                                 |
-| Judging 1,000 cars against each other is slow                                    | Medium | The 200 ms test is in `car-judgement`, before any screen uses it. Normalised texts and groups of similar cars are worked out once        |
+| One car's options are stored for another after a move within the site            | High   | `parseCarPage` checks whose block it is first, and #22 proves it in a flow                                                               |
+| Judging 1,000 cars against each other is slow                                    | Medium | The 200 ms test is in #10, before any screen uses it. Normalised texts and groups of similar cars are worked out once                    |
 | Labels break Sytner's layout or slow its page                                    | Medium | Shadow roots, changes gathered for 300 ms, only new or changed cards read, and a flow that clicks the card's own link                    |
 | Issues change the same files at the same time                                    | Medium | Those that share a file wait for each other, except for lines added to lists in `packages/shared/src/index.ts` and `messages.ts`         |
 | A flow can't press the toolbar button                                            | Medium | It fires that event in the worker with `dispatch`. If Chromium doesn't allow that, a unit test covers the listener and the PR says so    |
