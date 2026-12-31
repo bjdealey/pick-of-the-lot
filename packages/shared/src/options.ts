@@ -1,7 +1,5 @@
+import { fullSpecLines } from './constants.ts';
 import type { MustHave } from './types.ts';
-
-/** How many different option lines make a list full enough to tell what's missing. */
-const fullSpecLines = 15;
 
 /** Lower-cased and without accents, with all but letters and digits turned into single spaces. */
 export function normalise(text: string): string {
