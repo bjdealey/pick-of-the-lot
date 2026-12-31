@@ -1,40 +1,81 @@
-import { fieldsOf } from './stored.ts';
+import type { Answer, Settings } from '@pick-of-the-lot/shared';
+import { isMiles, readSettings } from './stored.ts';
 
-// The template's box. It goes, with its stored setting, when the mileage numbers get their fields (#5).
-async function readShowTitle(): Promise<boolean> {
-  const { settings } = await chrome.storage.local.get('settings');
-  const { showTitle } = fieldsOf(settings);
-  return typeof showTitle === 'boolean' ? showTitle : true;
+/** Why this number of miles can't be saved, or nothing when it can. */
+function whyNot(miles: number): string {
+  if (!Number.isInteger(miles)) return 'Enter a whole number.';
+  return isMiles(miles) ? '' : 'Enter a number from 1,000 to 50,000.';
 }
 
-async function saveShowTitle(showTitle: boolean): Promise<void> {
-  const { settings } = await chrome.storage.local.get('settings');
-  await chrome.storage.local.set({ settings: { ...fieldsOf(settings), showTitle } });
+/** Asks the worker to save them, and says whether it did. */
+async function save(settings: Settings): Promise<boolean> {
+  try {
+    const answer: Answer<null> | undefined = await chrome.runtime.sendMessage({
+      type: 'save-settings',
+      settings,
+    });
+    return answer?.ok === true;
+  } catch {
+    return false;
+  }
 }
 
-/** Fills the settings page in, and saves each change. */
+function find<Found extends Element>(page: Document, selector: string): Found {
+  const found = page.querySelector<Found>(selector);
+  if (!found) throw new Error(`settings.html has no ${selector}`);
+  return found;
+}
+
+/** Fills the settings page in, and saves what is submitted. */
 export async function setUp(page: Document): Promise<void> {
-  const box = page.querySelector<HTMLInputElement>('#show-title');
-  const status = page.querySelector('#status');
-  if (!box || !status) throw new Error('settings.html has no #show-title or no #status');
+  const form = find<HTMLFormElement>(page, '#mileage');
+  const normal = find<HTMLInputElement>(page, '#normal-miles');
+  const heavy = find<HTMLInputElement>(page, '#heavy-miles');
+  const button = find<HTMLButtonElement>(page, '#mileage button');
+  const status = find(page, '#status');
+
+  /** Puts the reason under its field, or takes it away. */
+  const say = (field: HTMLInputElement, why: string) => {
+    field.setAttribute('aria-invalid', String(why !== ''));
+    find(page, `#${field.id}-why`).textContent = why;
+  };
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    status.textContent = '';
+    const normalMiles = normal.valueAsNumber;
+    const heavyMiles = heavy.valueAsNumber;
+    let normalWhy = whyNot(normalMiles);
+    let heavyWhy = whyNot(heavyMiles);
+    if (!normalWhy && !heavyWhy && normalMiles >= heavyMiles) {
+      normalWhy = 'Normal miles must be below heavy miles.';
+      heavyWhy = 'Heavy miles must be above normal miles.';
+    }
+    say(normal, normalWhy);
+    say(heavy, heavyWhy);
+    if (normalWhy || heavyWhy) {
+      (normalWhy ? normal : heavy).focus();
+      status.textContent = 'Not saved.';
+      return;
+    }
+    status.textContent = (await save({ normalMiles, heavyMiles }))
+      ? 'Saved.'
+      : "Couldn't save. Nothing was changed.";
+  });
+  // "Saved." is no longer true of what is being typed.
+  form.addEventListener('input', () => {
+    status.textContent = '';
+  });
 
   try {
-    box.checked = await readShowTitle();
+    const { normalMiles, heavyMiles } = await readSettings();
+    normal.value = String(normalMiles);
+    heavy.value = String(heavyMiles);
   } catch {
-    box.disabled = true;
+    normal.disabled = true;
+    heavy.disabled = true;
     status.textContent = "Your settings couldn't be read. Reload this page to try again.";
     return;
   }
-  box.addEventListener('change', async () => {
-    const showTitle = box.checked;
-    status.textContent = '';
-    try {
-      await saveShowTitle(showTitle);
-      status.textContent = 'Saved.';
-    } catch {
-      // Nothing reports errors for the user, so the page says it.
-      box.checked = !showTitle;
-      status.textContent = "That couldn't be saved. Try again.";
-    }
-  });
+  button.disabled = false;
 }

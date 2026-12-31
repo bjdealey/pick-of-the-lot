@@ -16,12 +16,50 @@
         margin: 2rem auto;
         padding: 0 1rem;
       }
+      label {
+        display: block;
+      }
+      input,
+      button {
+        font: inherit;
+      }
+      .why {
+        margin: 0.25rem 0 0;
+        font-weight: bold;
+      }
     </style>
   </head>
   <body>
     <main>
       <h1>Settings</h1>
-      <label><input type="checkbox" id="show-title" /> Show the title on the page</label>
+      <!-- novalidate: the script says why a number can't be saved, in text tied to its field. -->
+      <form id="mileage" novalidate>
+        <h2>Mileage</h2>
+        <p>
+          <label for="normal-miles">Normal miles a year</label>
+          <input
+            type="number"
+            id="normal-miles"
+            min="1000"
+            max="50000"
+            aria-describedby="normal-miles-why"
+          />
+        </p>
+        <p class="why" id="normal-miles-why"></p>
+        <p>
+          <label for="heavy-miles">Heavy miles a year</label>
+          <input
+            type="number"
+            id="heavy-miles"
+            min="1000"
+            max="50000"
+            aria-describedby="heavy-miles-why"
+          />
+        </p>
+        <p class="why" id="heavy-miles-why"></p>
+        <!-- Disabled until the fields are filled in, which also stops Enter from submitting. -->
+        <button disabled>Save</button>
+      </form>
       <p id="status" role="status"></p>
     </main>
     <script type="module" src="./settings.ts"></script>
