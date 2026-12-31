@@ -185,7 +185,7 @@ test('keeps the cars of a removed model that match another saved model', async (
 
 test.each<[string, object, object]>([
   ['model', { model: 'X5 Estate' }, { estate: cars.estate, saloon: cars.saloon }],
-  ['make', { make: 'Audi', model: 'A4' }, { saloon: cars.saloon }],
+  ['make', { make: 'Audi' }, { saloon: cars.saloon }],
 ])('deletes the cars that match no saved model after a changed %s', async (_, fields, kept) => {
   store = { models: [x5, a4], cars };
   expect(await save({ ...x5, ...fields })).toEqual(done);
