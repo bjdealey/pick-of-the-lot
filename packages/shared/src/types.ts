@@ -65,6 +65,9 @@ export type Label =
   | { kind: 'missing' | 'not-listed'; name: string; more: number }
   | { kind: 'heavy-miles' | 'high-miles' | 'pricey' | 'good-price' | 'unread' | 'looks-good' };
 
+/** What the shortlist is sorted by. */
+export type Order = 'best' | 'price' | 'mileage' | 'newest' | 'last-seen';
+
 export type MustHaveState = 'listed' | 'missing' | 'not-listed' | 'unread';
 
 export interface Judgement {

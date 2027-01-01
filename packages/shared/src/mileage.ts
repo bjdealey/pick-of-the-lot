@@ -3,10 +3,16 @@ import type { Car, Judgement, Settings } from './types.ts';
 
 const msPerYear = 365.25 * 24 * 60 * 60 * 1000;
 
+/** The date of first registration as a time, or null when the car has no good one. */
+export function firstRegisteredAt({ registeredOn }: Pick<Car, 'registeredOn'>): number | null {
+  const at = registeredOn === null ? NaN : Date.parse(registeredOn);
+  return Number.isNaN(at) ? null : at;
+}
+
 /** When the car is taken to have been registered, or null when nothing says. */
 function registeredAt(car: Pick<Car, 'year' | 'registeredOn'>, now: number): number | null {
-  const onDate = car.registeredOn === null ? NaN : Date.parse(car.registeredOn);
-  if (!Number.isNaN(onDate)) return onDate;
+  const onDate = firstRegisteredAt(car);
+  if (onDate !== null) return onDate;
   if (car.year === null) return null;
   // Without a date: the middle of the part of its year that has passed.
   if (car.year < new Date(now).getUTCFullYear()) return Date.UTC(car.year, 6, 1);

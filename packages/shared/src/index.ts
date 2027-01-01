@@ -20,6 +20,7 @@ export * from './merge.ts';
 export * from './mileage.ts';
 export * from './models.ts';
 export * from './options.ts';
+export * from './order.ts';
 export * from './price.ts';
 export * from './reasons.ts';
 export * from './starter-wordings.ts';
