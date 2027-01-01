@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import {
+  addCarPage,
   parseCars,
   parseModels,
   parseSettings,
@@ -313,5 +314,19 @@ test.each(['gone', 'not-used'] as const)(
       readTrouble: { savingSince: null, later: 1 },
       cars: expect.any(Object),
     });
+  },
+);
+
+test.each(['car', 'gone'] as const)(
+  'writes nothing for a stored car when a %s page is sent again, and gives it back',
+  async (kind) => {
+    const entry = { ...bare, lastSeenAt: now - 60 * 60 * 1000 };
+    get.mockResolvedValue({ models: [x5], cars: { [id]: entry } });
+    const result = kind === 'car' ? { kind, car: { ...bare, id, price: 1 } } : { kind };
+
+    const found = await addCarPage(id, result, now);
+    expect(found.car).toEqual(parseCars({ [id]: entry })[id]);
+    expect(found.cars).toEqual(parseCars({ [id]: entry }));
+    expect(set).not.toHaveBeenCalled();
   },
 );

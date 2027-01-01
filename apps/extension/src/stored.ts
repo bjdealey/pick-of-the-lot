@@ -437,6 +437,20 @@ export async function saveCarPage(id: CarId, result: CarPageResult, now: number)
 }
 
 /**
+ * For the worker, with a car page that a tab has sent before, and sends again for its note. Nobody has seen it anew,
+ * so nothing is written for a stored car. A read or gone car that isn't stored is taken as a first message, and what
+ * the other pages say was noted the first time. Returns as `saveCarPage` does.
+ */
+export async function addCarPage(id: CarId, result: CarPageResult, now: number) {
+  const found = await chrome.storage.local.get(['models', 'cars']);
+  const models = parseModels(found.models);
+  if (result.kind !== 'car' && result.kind !== 'gone') return { models, car: null, cars: {} };
+  const car = parseCar(id, storedEntry(fieldsOf(found.cars)[id], now));
+  if (!car) return saveCarPage(id, result, now);
+  return { models, car, cars: parseCars(found.cars) };
+}
+
+/**
  * For the worker. Takes the car off the shortlist, or puts it back. False: no such car is stored, and nothing was
  * written.
  */
