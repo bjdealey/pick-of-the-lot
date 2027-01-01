@@ -49,7 +49,10 @@ describe('the label for must-haves', () => {
     const labels = labelsFor(
       judgement({ mustHaves: mustHaves('listed', 'not-listed', 'not-listed') }),
     );
-    expect(labels).toEqual([{ kind: 'not-listed', name: 'Extra 2', more: 1 }]);
+    expect(labels).toEqual([
+      { kind: 'score', score: 90 },
+      { kind: 'not-listed', name: 'Extra 2', more: 1 },
+    ]);
   });
 
   it("is 'missing' rather than 'not-listed', and counts only the missing", () => {
@@ -60,15 +63,15 @@ describe('the label for must-haves', () => {
 
 describe('the label for miles', () => {
   it.each([
-    ['heavy', ['heavy-miles']],
-    ['high', ['high-miles']],
-    ['normal', ['looks-good']],
+    ['heavy', ['score', 'heavy-miles']],
+    ['high', ['score', 'high-miles']],
+    ['normal', ['score', 'looks-good']],
   ] as const)('for %s miles is %j', (band, kinds) => {
     expect(kindsOf({ mileage: miles(band) })).toEqual(kinds);
   });
 
   it.each(['no-mileage', 'no-age'] as const)('is none for %s', (kind) => {
-    expect(kindsOf({ mileage: { kind } })).toEqual(['looks-good']);
+    expect(kindsOf({ mileage: { kind } })).toEqual(['score', 'looks-good']);
   });
 });
 
@@ -80,7 +83,7 @@ describe('the label for price', () => {
     [-0.05, 'looks-good'],
     [-0.0501, 'good-price'],
   ])('for a difference of %f is %s', (diff, kind) => {
-    expect(kindsOf({ price: price(diff) })).toEqual([kind]);
+    expect(kindsOf({ price: price(diff) })).toEqual(['score', kind]);
   });
 
   it.each<Judgement['price']>([
@@ -88,29 +91,61 @@ describe('the label for price', () => {
     { kind: 'excludes-vat' },
     { kind: 'no-facts' },
   ])('is none without a comparison: $kind', (noComparison) => {
-    expect(kindsOf({ price: noComparison })).toEqual(['looks-good']);
+    expect(kindsOf({ price: noComparison })).toEqual(['score', 'looks-good']);
+  });
+});
+
+describe('the label for the score', () => {
+  it.each([
+    [92, 92],
+    [79.5, 80],
+    [79.4, 79],
+    [0, 0],
+  ])('for %f is first, and says %i', (score, shown) => {
+    const [first] = labelsFor(judgement({ score, mileage: miles('heavy') }));
+    expect(first).toEqual({ kind: 'score', score: shown });
+  });
+
+  it('is none for a car that lacks a must-have', () => {
+    const facts = { mustHaves: mustHaves('listed', 'missing'), mileage: miles('heavy') };
+    expect(kindsOf(facts)).toEqual(['missing', 'heavy-miles']);
+  });
+
+  it.each(['not-listed', 'unread'] as const)('is there with a must-have %s', (state) => {
+    expect(kindsOf({ read: state !== 'unread', mustHaves: mustHaves(state) })[0]).toBe('score');
   });
 });
 
 describe('the labels together', () => {
-  it('are for must-haves, then miles, then price', () => {
+  it('are for the score, then must-haves, miles and price', () => {
+    const facts = {
+      mustHaves: mustHaves('not-listed'),
+      mileage: miles('heavy'),
+      price: price(0.2),
+    };
+    expect(kindsOf(facts)).toEqual(['score', 'not-listed', 'heavy-miles', 'pricey']);
+  });
+
+  it('are for a missing must-have, then miles, then price, without a score', () => {
     const facts = { mustHaves: mustHaves('missing'), mileage: miles('heavy'), price: price(0.2) };
     expect(kindsOf(facts)).toEqual(['missing', 'heavy-miles', 'pricey']);
   });
 
   it("have 'looks-good' for a read car with every must-have listed and nothing else", () => {
     expect(labelsFor(judgement({ mustHaves: mustHaves('listed', 'listed') }))).toEqual([
+      { kind: 'score', score: 90 },
       { kind: 'looks-good' },
     ]);
   });
 
   it("don't have 'looks-good' beside another label", () => {
     const facts = { mustHaves: mustHaves('listed'), price: price(-0.2) };
-    expect(kindsOf(facts)).toEqual(['good-price']);
+    expect(kindsOf(facts)).toEqual(['score', 'good-price']);
   });
 
   it("have 'unread' for a car that isn't read, whose model has must-haves", () => {
-    expect(kindsOf({ read: false, mustHaves: mustHaves('unread', 'unread') })).toEqual(['unread']);
+    const facts = { read: false, mustHaves: mustHaves('unread', 'unread') };
+    expect(kindsOf(facts)).toEqual(['score', 'unread']);
   });
 
   it("have 'unread' after the labels for miles and price", () => {
@@ -120,11 +155,11 @@ describe('the labels together', () => {
       mileage: miles('high'),
       price: price(-0.2),
     };
-    expect(kindsOf(facts)).toEqual(['high-miles', 'good-price', 'unread']);
+    expect(kindsOf(facts)).toEqual(['score', 'high-miles', 'good-price', 'unread']);
   });
 
-  it("are none for a car that isn't read, with no must-haves and nothing to say", () => {
-    expect(kindsOf({ read: false })).toEqual([]);
+  it("are only the score for a car that isn't read, with no must-haves and nothing to say", () => {
+    expect(kindsOf({ read: false })).toEqual(['score']);
   });
 });
 

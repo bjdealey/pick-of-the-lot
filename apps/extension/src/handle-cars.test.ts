@@ -74,6 +74,9 @@ const seen = (cars: unknown, unreadable: unknown = 0) =>
   send({ type: 'cards-seen', cars, unreadable });
 const labelled = (labels: object) => ({ ok: true, value: { labels } });
 
+/** The score that a card's labels start with. */
+const scored = (score: number) => ({ kind: 'score', score });
+
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 const x5: SavedModel = {
@@ -123,7 +126,7 @@ const lines = Array.from({ length: 20 }, (_, at) => `Option ${at + 1}`);
 test('stores the car of a saved model, and answers with its labels', async () => {
   store.models = [x5];
   expect(await seen([card(1, { mileage: 30_000 })])).toEqual(
-    labelled({ [uuid(1)]: [{ kind: 'heavy-miles' }, { kind: 'unread' }] }),
+    labelled({ [uuid(1)]: [scored(45), { kind: 'heavy-miles' }, { kind: 'unread' }] }),
   );
   expect(store.cars).toEqual(byId(stored(1, { mileage: 30_000 })));
 });
@@ -151,14 +154,14 @@ test('compares a price with all the stored cars', async () => {
   const similar = [2, 3, 4, 5, 6].map((n) => stored(n, { price: 30_000 }));
   store = { models: [x5], cars: byId(...similar) };
   expect(await seen([card(1)])).toEqual(
-    labelled({ [uuid(1)]: [{ kind: 'pricey' }, { kind: 'unread' }] }),
+    labelled({ [uuid(1)]: [scored(45), { kind: 'pricey' }, { kind: 'unread' }] }),
   );
 });
 
 test('judges with the mileage numbers from Settings', async () => {
   store = { models: [x5], settings: { normalMiles: 1_000, heavyMiles: 2_000 } };
   expect(await seen([card(1)])).toEqual(
-    labelled({ [uuid(1)]: [{ kind: 'heavy-miles' }, { kind: 'unread' }] }),
+    labelled({ [uuid(1)]: [scored(60), { kind: 'heavy-miles' }, { kind: 'unread' }] }),
   );
 });
 
@@ -173,7 +176,7 @@ test("takes from a card only a card's facts", async () => {
 test('takes a card with only what every car has', async () => {
   store.models = [x5];
   const sent = { id: uuid(1), make: 'BMW', model: 'X5', price: 40_000 };
-  expect(await seen([sent])).toEqual(labelled({ [uuid(1)]: [{ kind: 'unread' }] }));
+  expect(await seen([sent])).toEqual(labelled({ [uuid(1)]: [scored(85), { kind: 'unread' }] }));
   expect(store.cars).toEqual(
     byId(stored(1, { model: 'X5', variant: '', year: null, mileage: null, dealer: '' })),
   );
@@ -183,7 +186,7 @@ test("updates when a gone car was last seen, but doesn't bring it back or label 
   const gone = stored(1, { lastSeenAt: now - 3 * day, firstSeenAt: now - 9 * day });
   store = { models: [x5], cars: byId({ ...gone, goneAt: now - 2 * day }) };
   expect(await seen([card(1, { mileage: 30_000 }), card(2)])).toEqual(
-    labelled({ [uuid(1)]: [], [uuid(2)]: [{ kind: 'unread' }] }),
+    labelled({ [uuid(1)]: [], [uuid(2)]: [scored(85), { kind: 'unread' }] }),
   );
   expect((store.cars as Record<string, unknown>)[uuid(1)]).toEqual({
     ...gone,
@@ -207,7 +210,7 @@ const removed = (ago: number) =>
 
 test('stores a car not seen for 30 days as a new one, before any write has deleted it', async () => {
   store = { models: [x5], cars: byId(removed(30 * day)) };
-  expect(await seen([card(1)])).toEqual(labelled({ [uuid(1)]: [{ kind: 'unread' }] }));
+  expect(await seen([card(1)])).toEqual(labelled({ [uuid(1)]: [scored(85), { kind: 'unread' }] }));
   expect(store.cars).toEqual(byId(stored(1)));
 });
 
@@ -449,7 +452,10 @@ test('adds the cars of a model saved since their cards were first sent', async (
   const before = stored(2, { lastSeenAt: now - 3 * day, firstSeenAt: now - 3 * day, later: 1 });
   store = { models: [x5], cars: byId(before) };
   expect(await seenAgain([card(1), card(2, { price: 45_000 })])).toEqual(
-    labelled({ [uuid(1)]: [{ kind: 'unread' }], [uuid(2)]: [{ kind: 'unread' }] }),
+    labelled({
+      [uuid(1)]: [scored(85), { kind: 'unread' }],
+      [uuid(2)]: [scored(85), { kind: 'unread' }],
+    }),
   );
   expect(store.cars).toEqual(byId(stored(1), before));
 });
@@ -458,7 +464,7 @@ test('does not add again a car that was just deleted as not used', async () => {
   store = { models: [x5], cars: byId(stored(1)) };
   await carPage({ kind: 'not-used' });
   expect(await seenAgain([card(1), card(2)])).toEqual(
-    labelled({ [uuid(2)]: [{ kind: 'unread' }] }),
+    labelled({ [uuid(2)]: [scored(85), { kind: 'unread' }] }),
   );
   expect(carIds()).toEqual([uuid(2)]);
 });

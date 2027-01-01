@@ -23,12 +23,17 @@ function priceLabel({ price }: Judgement): Label[] {
   return [];
 }
 
+/** The score as it's shown, or null for a car that lacks a must-have, which has none. */
+function shownScore({ mustHaves, score }: Judgement): number | null {
+  return mustHaves.some(({ state }) => state === 'missing') ? null : Math.round(score);
+}
+
 /**
- * Up to three labels: for must-haves, miles and price, in that order. A car that isn't read and
- * has must-haves to check says so too.
+ * The score first, if the car has one. Then up to three labels: for must-haves, miles and price, in
+ * that order. A car that isn't read and has must-haves to check says so too.
  */
 export function labelsFor(judgement: Judgement): Label[] {
-  const labels = [
+  const labels: Label[] = [
     ...mustHaveLabel(judgement),
     ...mileageLabel(judgement),
     ...priceLabel(judgement),
@@ -37,7 +42,8 @@ export function labelsFor(judgement: Judgement): Label[] {
   if (!read && mustHaves.length > 0) labels.push({ kind: 'unread' });
   const allListed = mustHaves.every(({ state }) => state === 'listed');
   if (read && allListed && labels.length === 0) labels.push({ kind: 'looks-good' });
-  return labels;
+  const score = shownScore(judgement);
+  return score === null ? labels : [{ kind: 'score', score }, ...labels];
 }
 
 const fixedWords: Record<Exclude<Label['kind'], 'score' | 'missing' | 'not-listed'>, string> = {
@@ -109,10 +115,9 @@ function mustHavesVerdict(judgement: Judgement): Verdict {
 
 /** The score, price, mileage and must-have verdicts, each in words and with a tone. */
 export function verdictsFor(judgement: Judgement): Verdicts {
-  const lacksOne = judgement.mustHaves.some(({ state }) => state === 'missing');
-  const shown = Math.round(judgement.score);
+  const shown = shownScore(judgement);
   return {
-    score: lacksOne ? null : { shown, tone: scoreTone(shown) },
+    score: shown === null ? null : { shown, tone: scoreTone(shown) },
     price: priceVerdict(judgement),
     mileage: mileageVerdict(judgement),
     mustHaves: mustHavesVerdict(judgement),

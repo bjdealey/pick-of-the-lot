@@ -28,6 +28,7 @@ const styles = `
   }
   .name { margin: 0; color: ${colours.muted}; font-size: 12px; }
   ul { display: flex; flex-wrap: wrap; gap: ${shapes.step}px; margin: 0; padding: 0; list-style: none; }
+  .heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   ${labelStyles}
 `;
 
@@ -65,6 +66,18 @@ export function removeLabels(from: ParentNode): void {
   for (const host of from.querySelectorAll(labelsTag)) host.remove();
 }
 
+/** A label in the strip. A score also says what it's out of, to a screen reader only. */
+function stripLabel(page: Document, label: Label): HTMLLIElement {
+  const item = toneLabel(page, labelText(label), toneOf(label));
+  if (label.kind === 'score') {
+    const heard = page.createElement('span');
+    heard.className = 'heard';
+    heard.textContent = ' out of 100';
+    item.append(heard);
+  }
+  return item;
+}
+
 /** Puts these labels on a card that has none. */
 function showLabels(card: Element, labels: Label[]): void {
   if (labels.length === 0 || card.querySelector(labelsTag)) return;
@@ -80,7 +93,7 @@ function showLabels(card: Element, labels: Label[]): void {
   name.setAttribute('aria-hidden', 'true');
   const list = page.createElement('ul');
   list.setAttribute('aria-label', productName);
-  list.append(...labels.map((label) => toneLabel(page, labelText(label), toneOf(label))));
+  list.append(...labels.map((label) => stripLabel(page, label)));
   strip.append(name, list);
   // A name of its own, which the page's styles for its elements don't match.
   const host = page.createElement(labelsTag);

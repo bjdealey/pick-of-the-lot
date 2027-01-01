@@ -70,10 +70,29 @@ test('labels the cards of a saved model in a search @smoke', async ({
 
   const card = (digit: number) => page.locator(`article[data-vehicle-id="${idOf(digit)}"]`);
   await expect(labelsIn(card(1)).getByRole('listitem')).toHaveText([
+    'Score 45 out of 100',
     'Heavy miles',
     'Open to check options',
   ]);
-  await expect(labelsIn(card(4)).getByRole('listitem')).toHaveText(['Open to check options']);
+  await expect(labelsIn(card(4)).getByRole('listitem')).toHaveText([
+    'Score 85 out of 100',
+    'Open to check options',
+  ]);
+  // A screen reader hears what the score is out of, and it takes no room on the card.
+  await expect(labelsIn(card(1))).toMatchAriaSnapshot(`
+    - list "Pick of the Lot":
+      - listitem: Score 45 out of 100
+      - listitem: Heavy miles
+      - listitem: Open to check options
+  `);
+  const heard = await labelsIn(card(1)).getByText('out of 100').boundingBox();
+  expect([heard?.width, heard?.height]).toEqual([1, 1]);
+  // Each score has the tone of its number.
+  await expect(labelsIn(card(1)).getByRole('listitem').first()).toHaveAttribute('data-tone', 'bad');
+  await expect(labelsIn(card(4)).getByRole('listitem').first()).toHaveAttribute(
+    'data-tone',
+    'good',
+  );
   // Another model, and a card that can't be read.
   await expect(labelsIn(card(2))).toHaveCount(0);
   await expect(labelsIn(card(3))).toHaveCount(0);

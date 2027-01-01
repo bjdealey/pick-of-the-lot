@@ -123,10 +123,27 @@ test('gives each label the tone of what it says, with its mark', async () => {
       ['Good price', 'good', 'true'],
     ],
     [
-      ['Score 70', 'caution', 'true'],
+      ['Score 70 out of 100', 'caution', 'true'],
       ['Looks good', 'good', 'true'],
     ],
   ]);
+});
+
+test('shows "Score 92", which a screen reader hears as out of 100', async () => {
+  labelled = { [idOf(1)]: [{ kind: 'score', score: 92 }, { kind: 'looks-good' }] };
+  show(card(1));
+  await labelCards(cards());
+  const [score, other] = itemsOf(cards()[0]!);
+  // What only a screen reader gets is in an element of its own, which the strip's style keeps out of sight.
+  const heard = score!.querySelector('.heard')!;
+  expect(heard.textContent).toBe(' out of 100');
+  expect(heard.getAttribute('aria-hidden')).toBeNull();
+  expect(score!.textContent).toBe('Score 92 out of 100');
+  heard.remove();
+  expect(score!.textContent).toBe('Score 92');
+  expect(other!.querySelector('.heard')).toBeNull();
+  const styles = hostOf(cards()[0]!)!.shadowRoot!.querySelector('style')!.textContent;
+  expect(styles).toMatch(/\.heard \{[^}]*position: absolute;[^}]*clip-path: inset\(50%\);/);
 });
 
 test('adds nothing to a card without labels, of another model or that can not be read', async () => {
