@@ -1,4 +1,5 @@
 import { expect, test, type Extension } from './factory/extension.ts';
+import { addMustHave, follow, mustHavesOf, openPopup, savedModels } from './setup.ts';
 import { address } from './site.ts';
 
 const search = new URL('used-cars', address).href;
@@ -12,18 +13,14 @@ const someScore = /^Score \d+ out of 100$/;
 /** The note on a car page, or the line on a page of cards. */
 const noteIn = (page: Page) => page.getByRole('region', { name: 'Pick of the Lot' });
 
-test('changes the labels in an open tab after a change in Settings or in another tab', async ({
+test('changes the labels in an open tab after a change in the popup or in another tab', async ({
   extension,
   context,
   page,
   sample,
 }) => {
-  const settings = await extension.open('settings.html');
-  const form = settings.getByRole('form', { name: 'Add a model' });
-  await form.getByRole('combobox', { name: 'Make' }).fill('BMW');
-  await form.getByRole('combobox', { name: 'Model' }).fill('X5');
-  await form.getByRole('button', { name: 'Add model' }).click();
-  await expect(settings.getByRole('list', { name: 'Models' })).toContainText('BMW X5');
+  const popup = await follow(extension, 'BMW', 'X5');
+  await expect(savedModels(popup)).toHaveText(['BMW X5']);
 
   await sample(search, 'search');
   await sample(car, 'car');
@@ -44,17 +41,13 @@ test('changes the labels in an open tab after a change in Settings or in another
   await expect(wordsIn(4)).toHaveText([someScore, 'Heavy miles']);
 
   // A mileage number.
-  await settings.getByLabel('Heavy miles a year').fill('40000');
-  await settings.getByRole('button', { name: 'Save' }).click();
+  await popup.getByLabel('Heavy miles a year').fill('40000');
+  await popup.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(wordsIn(4)).toHaveText([someScore, 'High miles']);
 
   // A must-have.
-  await settings.getByRole('button', { name: 'Must-haves of BMW X5' }).click();
-  const mustHaves = settings.getByRole('region', { name: 'Must-haves of BMW X5' });
-  const name = mustHaves.getByRole('combobox', { name: 'Name' });
-  await name.fill('Panoramic roof');
-  await name.press('Enter');
-  await expect(mustHaves.getByRole('status')).toHaveText('Added Panoramic roof.');
+  await addMustHave(popup, 'BMW X5', 'Panoramic roof');
+  await expect(mustHavesOf(popup, 'BMW X5')).toHaveText(['Panoramic roof']);
   await expect(wordsIn(1)).toHaveText([someScore, 'Heavy miles', 'Open to check options']);
   await expect(wordsIn(4)).toHaveText([someScore, 'High miles', 'Open to check options']);
 
@@ -70,8 +63,8 @@ test('changes the labels in an open tab after a change in Settings or in another
   await expect(wordsIn(4)).toHaveText([someScore, 'High miles', 'Open to check options']);
 
   // Without the model, no label holds.
-  await settings.getByRole('button', { name: 'Remove BMW X5' }).click();
-  await settings
+  await popup.getByRole('button', { name: 'Remove BMW X5' }).click();
+  await popup
     .getByRole('group', { name: 'Remove BMW X5? Its cars are removed too.' })
     .getByRole('button', { name: 'Remove BMW X5' })
     .click();
@@ -86,13 +79,9 @@ test('says on the shortlist when labels could not be worked out, until they can 
   page,
   sample,
 }) => {
-  const settings = await extension.open('settings.html');
-  const form = settings.getByRole('form', { name: 'Add a model' });
-  await form.getByRole('combobox', { name: 'Make' }).fill('BMW');
-  await form.getByRole('combobox', { name: 'Model' }).fill('X5');
-  await form.getByRole('button', { name: 'Add model' }).click();
-  await expect(settings.getByRole('list', { name: 'Models' })).toContainText('BMW X5');
-  await settings.close();
+  const popup = await follow(extension, 'BMW', 'X5');
+  await expect(savedModels(popup)).toHaveText(['BMW X5']);
+  await popup.close();
 
   // From here the worker can't work labels out, until it is started again. It still saves the cars.
   await extension.context.serviceWorkers()[0]!.evaluate(() => {
@@ -105,7 +94,7 @@ test('says on the shortlist when labels could not be worked out, until they can 
   });
   await sample(search, 'search');
   await page.goto(search);
-  const shortlist = await extension.open('shortlist.html');
+  const shortlist = await openPopup(extension, 'Shortlist');
   const trouble = shortlist.getByText(/^Couldn't work out labels for cars since /);
   await expect(trouble).toBeVisible();
   await expect(shortlist.getByRole('article')).not.toHaveCount(0);
@@ -123,13 +112,9 @@ test('says on the page that it could not check when the worker does not answer, 
   page,
   sample,
 }) => {
-  const settings = await extension.open('settings.html');
-  const form = settings.getByRole('form', { name: 'Add a model' });
-  await form.getByRole('combobox', { name: 'Make' }).fill('BMW');
-  await form.getByRole('combobox', { name: 'Model' }).fill('X5');
-  await form.getByRole('button', { name: 'Add model' }).click();
-  await expect(settings.getByRole('list', { name: 'Models' })).toContainText('BMW X5');
-  await settings.close();
+  const popup = await follow(extension, 'BMW', 'X5');
+  await expect(savedModels(popup)).toHaveText(['BMW X5']);
+  await popup.close();
 
   // From here no message gets an answer, until the worker is started again: this answers first, with nothing.
   const answerNothing = () =>
@@ -167,13 +152,9 @@ test('stops without a word when the extension is updated with the page open', as
   page,
   sample,
 }) => {
-  const settings = await extension.open('settings.html');
-  const form = settings.getByRole('form', { name: 'Add a model' });
-  await form.getByRole('combobox', { name: 'Make' }).fill('BMW');
-  await form.getByRole('combobox', { name: 'Model' }).fill('X5');
-  await form.getByRole('button', { name: 'Add model' }).click();
-  await expect(settings.getByRole('list', { name: 'Models' })).toContainText('BMW X5');
-  await settings.close();
+  const popup = await follow(extension, 'BMW', 'X5');
+  await expect(savedModels(popup)).toHaveText(['BMW X5']);
+  await popup.close();
   await sample(search, 'search');
   await page.goto(search);
   const labels = page.getByRole('list', { name: 'Pick of the Lot' });
