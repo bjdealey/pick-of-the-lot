@@ -22,7 +22,7 @@ import { orders, type OpenedPopup } from './popup-view.ts';
 import { readShortlist } from './stored.ts';
 
 // The popup's Shortlist: a row for each car of the saved models, in the chosen order, of all models or of one.
-// Each opens for the full reasons.
+// Each opens for the full reasons. The cars that lack a must-have are apart, behind a button with their count.
 
 /** A car page's address is this and its id, which the reading of storage has checked. */
 const carPages = 'https://www.sytner.co.uk/vehicle-details/';
@@ -71,13 +71,15 @@ const isListed = (car: Car, now: number) =>
   car.goneAt === null && !car.removedByUser && seenLately(car.lastSeenAt, now);
 
 /**
- * Fills the popup's Shortlist in from what is stored, and keeps it so. The order, the model and which rows are
- * open are kept too.
+ * Fills the popup's Shortlist in from what is stored, and keeps it so. The order, the model, which rows are open
+ * and whether the hidden cars are shown are kept too.
  */
 export async function setUp(page: Document, { view, keep }: OpenedPopup): Promise<void> {
   const heading = find<HTMLElement>(page, '#shortlist-heading');
   const status = find(page, '#status');
   const list = find<HTMLOListElement>(page, '#cars');
+  const hiddenButton = find<HTMLButtonElement>(page, '#show-hidden');
+  const hiddenList = find<HTMLOListElement>(page, '#hidden-cars');
   const orderChoice = find<HTMLSelectElement>(page, '#order');
   const modelChoice = find<HTMLSelectElement>(page, '#shortlist-model');
 
@@ -85,7 +87,7 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
   let latest = 0;
   /** The cars whose rows are open. */
   const open = new Set(view.openCars);
-  let { order, modelId } = view;
+  let { order, modelId, showHidden } = view;
   /** What the rows were made from at the last read, best first. */
   let ranked: Ranked[] = [];
   let models: SavedModel[] = [];
@@ -243,24 +245,42 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
     keep({ openCars: [...open] });
   }
 
+  /** Shuts or opens the hidden cars' list, and says on its button which it is. */
+  function showOrNotHidden(): void {
+    hiddenButton.setAttribute('aria-expanded', String(showHidden));
+    hiddenList.hidden = !showHidden || hiddenList.childElementCount === 0;
+  }
+
+  /** Focuses a car's link or button. In a list that is shut it can't: the button that opens the list gets it. */
+  function focusCar(id: string, within: 'a' | 'button'): void {
+    const item = page.querySelector(`.rows > li[data-id="${id}"]`);
+    const target = item?.closest('ol[hidden]')
+      ? hiddenButton
+      : item?.querySelector<HTMLElement>(within);
+    (target ?? heading).focus();
+  }
+
   function showCars(): void {
     // The rows are made again, so the focus goes back to the same car, and to its link or its button.
-    const focused = page.activeElement?.closest<HTMLElement>('#cars > li')?.dataset.id;
-    const onButton = page.activeElement?.matches('button') ?? false;
+    const active = page.activeElement;
+    const focused = active?.closest<HTMLElement>('.rows > li')?.dataset.id;
+    const onButton = active?.matches('button') ?? false;
     const chosen =
       modelId === null
         ? ranked
         : ranked.filter(({ car }) => matchModel(car, models)?.id === modelId);
     const ordered = inOrder(chosen, order);
-    // Those that lack a must-have are after the others.
     const lacking = ordered.filter(({ judgement }) => judgement.hidden);
     const others = ordered.filter(({ judgement }) => !judgement.hidden);
-    list.replaceChildren(...[...others, ...lacking].map((each) => row(each, now)));
+    list.replaceChildren(...others.map((each) => row(each, now)));
     list.setAttribute('aria-label', listNames[order]);
-    if (!focused) return;
-    const within = onButton ? 'button' : 'a';
-    const same = list.querySelector<HTMLElement>(`li[data-id="${focused}"] ${within}`);
-    (same ?? heading).focus();
+    hiddenList.replaceChildren(...lacking.map((each) => row(each, now)));
+    const counted = `${inFigures(lacking.length)} ${lacking.length === 1 ? 'car' : 'cars'}`;
+    hiddenButton.textContent = `${counted} hidden: missing a must-have`;
+    hiddenButton.hidden = lacking.length === 0;
+    showOrNotHidden();
+    if (focused) focusCar(focused, onButton ? 'button' : 'a');
+    else if (active === hiddenButton && hiddenButton.hidden) heading.focus();
   }
 
   /** The saved models to choose from, with the chosen one. One that has gone is no longer chosen. */
@@ -318,6 +338,12 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
     modelId = modelChoice.value || null;
     keep({ modelId });
     showCars();
+  });
+
+  hiddenButton.addEventListener('click', () => {
+    showHidden = !showHidden;
+    keep({ showHidden });
+    showOrNotHidden();
   });
 
   // Such as a car that is seen while browsing, or a number that is saved in Setup.

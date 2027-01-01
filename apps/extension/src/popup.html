@@ -38,7 +38,16 @@
           </p>
         </div>
         <p id="status" role="status"></p>
-        <ol id="cars" aria-label="Cars, best first"></ol>
+        <ol id="cars" class="rows" aria-label="Cars, best first"></ol>
+        <!-- The cars that lack a must-have, behind a button with their count. -->
+        <button
+          type="button"
+          id="show-hidden"
+          aria-expanded="false"
+          aria-controls="hidden-cars"
+          hidden
+        ></button>
+        <ol id="hidden-cars" class="rows" aria-label="Hidden cars" hidden></ol>
       </section>
 
       <!-- The comparison, which is reached from the shortlist. -->
