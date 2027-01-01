@@ -104,6 +104,12 @@ export async function readModels(): Promise<{ models: SavedModel[]; seen: SeenMo
   return { models: parseModels(models), seen: parseSeenModels(seenModels) };
 }
 
+/** What the shortlist is made from. */
+export async function readShortlist() {
+  const { models, cars, settings } = await chrome.storage.local.get(['models', 'cars', 'settings']);
+  return { models: parseModels(models), cars: parseCars(cars), settings: parseSettings(settings) };
+}
+
 /** The model to store: over what was stored for it and for each of its must-haves. */
 function overStored(model: SavedModel, stored: unknown) {
   const before = fieldsOf(stored);
