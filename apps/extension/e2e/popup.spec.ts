@@ -5,12 +5,26 @@ type Page = Awaited<ReturnType<Extension['open']>>;
 /** Which window to look at: the flow's own tab, or the real popup. */
 type Of = 'tab' | 'popup';
 
+/** Opens the popup's page in a tab, and waits until it shows, which is when it knows where it was left. */
+async function openTab(extension: Extension): Promise<Page> {
+  const page = await extension.open('popup.html');
+  await expect(page.locator('body')).toBeVisible();
+  return page;
+}
+
+/** With a saved model, the popup opens on the shortlist. Without one it opens on Setup. */
+const saveModel = (extension: Extension) =>
+  extension.context.serviceWorkers()[0]!.evaluate(async () => {
+    const model = { id: 'model-1', make: 'BMW', model: '3 Series', mustHaves: [] };
+    await chrome.storage.local.set({ models: [model] });
+  });
+
 /**
  * Opens the real popup from the worker, as a press of the button will once the manifest names it. Playwright
  * is given no page for a popup, so this returns a tab of the extension's, which can look into it.
  */
 async function openPopup(extension: Extension, windowWidth?: number): Promise<Page> {
-  const tab = await extension.open('popup.html');
+  const tab = await openTab(extension);
   const worker = extension.context.serviceWorkers()[0]!;
   // A popup is no wider than its window allows. Opening the tab sets the window's size, so this comes after.
   await worker.evaluate(async (width) => {
@@ -20,8 +34,14 @@ async function openPopup(extension: Extension, windowWidth?: number): Promise<Pa
     await chrome.action.openPopup();
   }, windowWidth);
   await expect
-    .poll(() => tab.evaluate(() => chrome.extension.getViews({ type: 'popup' }).length))
-    .toBe(1);
+    .poll(() =>
+      tab.evaluate(() =>
+        chrome.extension
+          .getViews({ type: 'popup' })
+          .map((view) => view.document.body?.hidden === false),
+      ),
+    )
+    .toEqual([true]);
   return tab;
 }
 
@@ -91,6 +111,7 @@ test('opens as a real popup, 760 wide @smoke', async ({ extension }) => {
 test('switches screens with the buttons in the header, and says which is open @smoke', async ({
   extension,
 }) => {
+  await saveModel(extension);
   const page = await extension.open('popup.html');
   const header = page.getByRole('banner');
   const shortlist = header.getByRole('button', { name: 'Shortlist', exact: true });
@@ -117,7 +138,7 @@ test('switches screens with the buttons in the header, and says which is open @s
 });
 
 test('in a tab is 760 wide, centred and as high as the window', async ({ extension }) => {
-  const page = await extension.open('popup.html');
+  const page = await openTab(extension);
   await page.setViewportSize({ width: 1200, height: 800 });
 
   expect(await scrolled(page, 'tab')).toMatchObject({
@@ -175,6 +196,81 @@ test('keeps to a popup narrower than it asks for, without scrolling sideways', a
   });
 });
 
+/** What the popup keeps of where it was, as the worker finds it in session storage. */
+const kept = (extension: Extension) =>
+  extension.context.serviceWorkers()[0]!.evaluate(async () => {
+    const { popupView } = await chrome.storage.session.get('popupView');
+    return popupView as { screen?: string } | undefined;
+  });
+
+test('opens again where it was left, with the focus on the header @smoke', async ({
+  extension,
+}) => {
+  const heading = (page: Page, name: string) => page.getByRole('heading', { level: 2, name });
+  const name = (page: Page) => page.getByRole('heading', { level: 1, name: 'Pick of the Lot' });
+  const button = (page: Page, text: string) =>
+    page.getByRole('banner').getByRole('button', { name: text, exact: true });
+
+  // With no saved model and nothing to restore.
+  let page = await extension.open('popup.html');
+  await expect(heading(page, 'Setup')).toBeVisible();
+  await expect(name(page)).toBeFocused();
+
+  await button(page, 'Shortlist').click();
+  await expect.poll(() => kept(extension)).toMatchObject({ screen: 'shortlist' });
+  await page.close();
+
+  page = await extension.open('popup.html');
+  await expect(heading(page, 'Shortlist')).toBeVisible();
+  await expect(heading(page, 'Setup')).toBeHidden();
+  await expect(button(page, 'Shortlist')).toHaveAttribute('aria-current', 'page');
+  await expect(name(page)).toBeFocused();
+
+  // By keyboard, from the header, where the focus starts.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(heading(page, 'Setup')).toBeFocused();
+  await expect.poll(() => kept(extension)).toMatchObject({ screen: 'setup' });
+  await page.close();
+
+  // A saved model doesn't move it: what was left counts.
+  await saveModel(extension);
+  page = await extension.open('popup.html');
+  await expect(heading(page, 'Setup')).toBeVisible();
+  await expect(name(page)).toBeFocused();
+});
+
+test('opens on the shortlist with a saved model and nothing to restore', async ({ extension }) => {
+  await saveModel(extension);
+
+  const page = await openTab(extension);
+
+  await expect(page.getByRole('heading', { level: 2, name: 'Shortlist' })).toBeVisible();
+  expect(await kept(extension)).toBeUndefined();
+});
+
+test('works when the view cannot be kept or read, and starts at its usual place', async ({
+  extension,
+}) => {
+  // From now on every page of the extension finds that session storage refuses it.
+  await extension.context.addInitScript(() => {
+    if (location.protocol !== 'chrome-extension:') return;
+    const refuse = () => Promise.reject(new Error('Session storage is not available'));
+    Object.assign(chrome.storage.session, { get: refuse, set: refuse });
+  });
+
+  const page = await openTab(extension);
+  await expect(page.getByRole('heading', { level: 2, name: 'Setup' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Shortlist', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Shortlist' })).toBeFocused();
+  await page.close();
+
+  const again = await openTab(extension);
+  await expect(again.getByRole('heading', { level: 2, name: 'Setup' })).toBeVisible();
+});
+
 /** The table under "How it looks" in the spec. */
 const colours = {
   light: {
@@ -223,7 +319,8 @@ const colours = {
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`has the colours, type and shapes of the spec in ${scheme}`, async ({ extension }) => {
-    const page = await extension.open('popup.html');
+    await saveModel(extension);
+    const page = await openTab(extension);
     await page.emulateMedia({ colorScheme: scheme });
 
     const custom = await page.evaluate((names) => {
@@ -300,7 +397,8 @@ for (const scheme of ['light', 'dark'] as const) {
 test('does not move when reduced motion is asked for, and loads no font or picture', async ({
   extension,
 }) => {
-  const page = await extension.open('popup.html');
+  await saveModel(extension);
+  const page = await openTab(extension);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate(() => {
     const moving = document.createElement('div');

@@ -1,130 +1,176 @@
+// @vitest-environment jsdom
+// What the popup opens on. The toolbar button's old tab, which this file tested before, is covered by the
+// flows in e2e/toolbar.spec.ts until it goes.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { openShortlist } from './open-shortlist.ts';
+import { openPopup } from './popup-screens.ts';
 
-const own = 'chrome-extension://ourid/';
-const shortlist = `${own}shortlist.html`;
+const html = readFileSync(join(import.meta.dirname, 'popup.html'), 'utf8');
 
-/** The tabs that show a page of the extension. */
-let tabs: { tabId: number; windowId: number; documentUrl: string }[];
-const getContexts = vi.fn(async (filter: chrome.runtime.ContextFilter) =>
-  tabs.filter(
-    (tab) => filter.contextTypes?.includes('TAB') && filter.documentUrls?.includes(tab.documentUrl),
-  ),
-);
-const create = vi.fn(async ({ url }: chrome.tabs.CreateProperties) => {
-  tabs.push({ tabId: tabs.length + 1, windowId: 1, documentUrl: url! });
-});
-const updateTab = vi.fn(async () => undefined);
-const updateWindow = vi.fn(async () => undefined);
+const bmw = { id: 'model-1', make: 'BMW', model: '3 Series', mustHaves: [] };
 
-/** What the toolbar button shows. */
-let button: { badge: string; title: string };
-const setBadgeText = vi.fn(async ({ text }: chrome.action.BadgeTextDetails) => {
-  button.badge = text!;
+/** What the two areas of storage hold. */
+let session: Record<string, unknown>;
+let local: Record<string, unknown>;
+
+const getSession = vi.fn(async () => structuredClone(session));
+const setSession = vi.fn(async (items: object) => {
+  Object.assign(session, structuredClone(items));
 });
-const setTitle = vi.fn(async ({ title }: chrome.action.TitleDetails) => {
-  button.title = title;
-});
-const usual = { badge: '', title: 'Pick of the Lot' };
-const failed = { badge: '!', title: "The shortlist couldn't open. Press to try again." };
+const setLocal = vi.fn(async () => undefined);
 
 beforeEach(() => {
-  tabs = [];
-  button = { ...usual };
+  session = {};
+  local = {};
   vi.clearAllMocks();
   vi.stubGlobal('chrome', {
-    runtime: {
-      getURL: (path: string) => `${own}${path}`,
-      getContexts,
-      getManifest: () => ({ action: { default_title: usual.title } }),
+    storage: {
+      session: { get: getSession, set: setSession },
+      local: { get: async () => structuredClone(local), set: setLocal },
     },
-    action: { setBadgeText, setTitle },
-    tabs: { create, update: updateTab },
-    windows: { update: updateWindow },
   });
+  loadPage();
 });
 
-test('opens the shortlist in a new tab when none is open', async () => {
-  await openShortlist();
+/** A popup that is just opening, with whatever the page says before its script has run. */
+function loadPage(): void {
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  document.documentElement.replaceWith(document.importNode(page.documentElement, true));
+}
 
-  expect(create).toHaveBeenCalledExactlyOnceWith({ url: shortlist });
-  expect(updateTab).not.toHaveBeenCalled();
-  expect(updateWindow).not.toHaveBeenCalled();
+const button = (name: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('header button')].find(
+    (each) => each.textContent === name,
+  )!;
+
+/** The headings of the screens that aren't hidden. */
+const shown = () =>
+  [...document.querySelectorAll<HTMLElement>('main > section:not([hidden]) > h2')].map(
+    (heading) => heading.textContent,
+  );
+
+/** What the header's buttons say about which is open. */
+const marked = () =>
+  [...document.querySelectorAll('header button')]
+    .filter((each) => each.hasAttribute('aria-current'))
+    .map((each) => each.textContent);
+
+const header = () => document.querySelector('header h1');
+
+test('opens on Setup when there is no saved model and nothing to restore', async () => {
+  await openPopup(document);
+
+  expect(shown()).toEqual(['Setup']);
+  expect(marked()).toEqual(['Setup']);
+  expect(setSession).not.toHaveBeenCalled();
 });
 
-test('brings the open shortlist and its window to the front, and opens no second one', async () => {
-  tabs = [{ tabId: 7, windowId: 3, documentUrl: shortlist }];
+test('opens on the shortlist when there is a saved model and nothing to restore', async () => {
+  local = { models: [bmw] };
 
-  await openShortlist();
+  await openPopup(document);
 
-  expect(updateTab).toHaveBeenCalledExactlyOnceWith(7, { active: true });
-  expect(updateWindow).toHaveBeenCalledExactlyOnceWith(3, { focused: true });
-  expect(create).not.toHaveBeenCalled();
-});
-
-test('does not take another page of the extension for the shortlist', async () => {
-  tabs = [{ tabId: 7, windowId: 3, documentUrl: `${own}settings.html` }];
-
-  await openShortlist();
-
-  expect(create).toHaveBeenCalledExactlyOnceWith({ url: shortlist });
-  expect(updateTab).not.toHaveBeenCalled();
-});
-
-test('opens one tab when the button is pressed again before the page is there', async () => {
-  // As Chrome does: the new tab is listed only once its page is there.
-  create.mockImplementationOnce(async ({ url }) => {
-    setTimeout(() => tabs.push({ tabId: 7, windowId: 3, documentUrl: url! }), 50);
-  });
-
-  const first = openShortlist();
-  await new Promise((done) => setTimeout(done, 10));
-  await Promise.all([first, openShortlist()]);
-
-  expect(create).toHaveBeenCalledTimes(1);
-
-  await openShortlist();
-
-  expect(create).toHaveBeenCalledTimes(1);
-  expect(updateTab).toHaveBeenLastCalledWith(7, { active: true });
-});
-
-// The tab or its window can be closed while it's being brought to the front.
-test.each([
-  ['the tabs are looked for', getContexts],
-  ['a new tab is made', create],
-])("says on the button that the shortlist couldn't open when it fails as %s", async (_, call) => {
-  call.mockRejectedValueOnce(new Error('No tab'));
-
-  await openShortlist();
-
-  expect(button).toEqual(failed);
+  expect(shown()).toEqual(['Shortlist']);
+  expect(marked()).toEqual(['Shortlist']);
 });
 
 test.each([
-  ['the open tab is made active', updateTab],
-  ['its window is raised', updateWindow],
-])("says on the button that the shortlist couldn't open when it fails as %s", async (_, call) => {
-  tabs = [{ tabId: 7, windowId: 3, documentUrl: shortlist }];
-  call.mockRejectedValueOnce(new Error('No tab with id: 7.'));
+  ['shortlist', 'Shortlist', 'Shortlist'],
+  ['compare', 'Compare', 'Shortlist'],
+  ['setup', 'Setup', 'Setup'],
+])('opens on the %s that was open', async (screen, heading, current) => {
+  // With no saved model, which alone would open Setup.
+  session = { popupView: { screen } };
 
-  await openShortlist();
+  await openPopup(document);
 
-  expect(button).toEqual(failed);
+  expect(shown()).toEqual([heading]);
+  expect(marked()).toEqual([current]);
 });
 
-test('leaves the message in place until an open works, and then clears it', async () => {
-  create
-    .mockRejectedValueOnce(new Error('No window'))
-    .mockRejectedValueOnce(new Error('No window'));
+test('shows nothing before it has read the view, and reads it once', async () => {
+  const opening = openPopup(document);
+  expect(document.body.hidden).toBe(true);
 
-  await openShortlist();
-  expect(button).toEqual(failed);
+  await opening;
+  expect(document.body.hidden).toBe(false);
 
-  await openShortlist();
-  expect(button).toEqual(failed);
+  button('Shortlist').click();
+  button('Setup').click();
+  expect(getSession).toHaveBeenCalledExactlyOnceWith('popupView');
+});
 
-  await openShortlist();
-  expect(button).toEqual(usual);
-  expect(create).toHaveBeenCalledTimes(3);
+test('moves the focus to the header, not to a field', async () => {
+  session = { popupView: { screen: 'setup' } };
+
+  await openPopup(document);
+
+  expect(document.activeElement).toBe(header());
+});
+
+test('keeps the screen at each press, whole and in session storage only', async () => {
+  local = { models: [bmw] };
+  await openPopup(document);
+
+  button('Setup').click();
+
+  expect(setSession).toHaveBeenLastCalledWith({
+    popupView: {
+      screen: 'setup',
+      modelId: null,
+      order: 'best',
+      scroll: 0,
+      openCars: [],
+      ticked: [],
+      showHidden: false,
+      showRemoved: false,
+      setup: { openModelId: null, drafts: {} },
+    },
+  });
+  expect(document.activeElement).toBe(document.querySelector('#setup h2'));
+
+  button('Shortlist').click();
+
+  expect(setSession).toHaveBeenCalledTimes(2);
+  expect(session.popupView).toMatchObject({ screen: 'shortlist' });
+  expect(setLocal).not.toHaveBeenCalled();
+});
+
+test('opens again where it was left', async () => {
+  local = { models: [bmw] };
+  await openPopup(document);
+  button('Setup').click();
+
+  loadPage();
+  await openPopup(document);
+
+  expect(shown()).toEqual(['Setup']);
+  expect(document.activeElement).toBe(header());
+});
+
+test.each([
+  ['with no saved model', [], ['Setup']],
+  ['with a saved model', [bmw], ['Shortlist']],
+])('starts at its usual place %s when the view cannot be read', async (_, models, heading) => {
+  local = { models };
+  getSession.mockRejectedValueOnce(new Error('Session storage is broken'));
+
+  await openPopup(document);
+
+  expect(shown()).toEqual(heading);
+  expect(document.body.hidden).toBe(false);
+});
+
+test('works when the view cannot be kept', async () => {
+  setSession.mockRejectedValue(new Error('Quota exceeded'));
+  await openPopup(document);
+
+  button('Shortlist').click();
+  expect(shown()).toEqual(['Shortlist']);
+  await new Promise((done) => setTimeout(done));
+  button('Setup').click();
+
+  expect(shown()).toEqual(['Setup']);
+  expect(marked()).toEqual(['Setup']);
 });

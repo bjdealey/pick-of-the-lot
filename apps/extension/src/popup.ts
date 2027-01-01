@@ -1,3 +1,3 @@
-import { setUp } from './popup-screens.ts';
+import { openPopup } from './popup-screens.ts';
 
-setUp(document);
+void openPopup(document);

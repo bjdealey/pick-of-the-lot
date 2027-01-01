@@ -1,0 +1,214 @@
+import { beforeEach, expect, test, vi } from 'vitest';
+import { keeperOf, parsePopupView, readPopupView } from './popup-view.ts';
+
+/** The view with the default for everything. */
+const usual = {
+  screen: 'shortlist',
+  modelId: null,
+  order: 'best',
+  scroll: 0,
+  openCars: [],
+  ticked: [],
+  showHidden: false,
+  showRemoved: false,
+  setup: { openModelId: null, drafts: {} },
+};
+
+/** A view with nothing at its default. */
+const full = {
+  screen: 'setup',
+  modelId: 'model-1',
+  order: 'last-seen',
+  scroll: 250,
+  openCars: ['00000000-0000-4000-8000-000000000001'],
+  ticked: ['00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003'],
+  showHidden: true,
+  showRemoved: true,
+  setup: { openModelId: 'model-2', drafts: { 'normal-miles': '12000', make: '' } },
+};
+
+const car = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+const get = vi.fn(async (): Promise<Record<string, unknown>> => ({}));
+const set = vi.fn(async () => undefined);
+const localGet = vi.fn(async (): Promise<Record<string, unknown>> => ({}));
+const localSet = vi.fn(async () => undefined);
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  get.mockResolvedValue({});
+  set.mockResolvedValue(undefined);
+  localGet.mockResolvedValue({});
+  vi.stubGlobal('chrome', {
+    storage: { session: { get, set }, local: { get: localGet, set: localSet } },
+  });
+});
+
+test.each([undefined, null, 7, 'setup', true, [], [full], {}])(
+  'gives the default for everything when what was kept is %j',
+  (stored) => {
+    expect(parsePopupView(stored)).toEqual(usual);
+  },
+);
+
+test('reads every field that was kept', () => {
+  expect(parsePopupView(full)).toEqual(full);
+  expect(parsePopupView({ screen: 'compare' }).screen).toBe('compare');
+  expect(parsePopupView({ order: 'price' }).order).toBe('price');
+  expect(parsePopupView({ order: 'mileage' }).order).toBe('mileage');
+  expect(parsePopupView({ order: 'newest' }).order).toBe('newest');
+});
+
+test.each([
+  ['screen', 'help'],
+  ['screen', 2],
+  ['modelId', 7],
+  ['modelId', ''],
+  ['order', 'cheapest'],
+  ['order', 'toString'],
+  ['scroll', -1],
+  ['scroll', '250'],
+  ['scroll', Number.NaN],
+  ['scroll', Number.POSITIVE_INFINITY],
+  ['openCars', 'all'],
+  ['openCars', {}],
+  ['ticked', car(1)],
+  ['showHidden', 'true'],
+  ['showRemoved', 1],
+] as const)('drops a broken %s of %j without losing the other fields', (field, broken) => {
+  expect(parsePopupView({ ...full, [field]: broken })).toEqual({ ...full, [field]: usual[field] });
+});
+
+test.each([undefined, null, 'open', []])('gives Setup its defaults when it is %j', (setup) => {
+  expect(parsePopupView({ ...full, setup })).toEqual({ ...full, setup: usual.setup });
+});
+
+test('drops a broken part of Setup without losing the other', () => {
+  expect(parsePopupView({ setup: { openModelId: 5, drafts: { make: 'BMW' } } }).setup).toEqual({
+    openModelId: null,
+    drafts: { make: 'BMW' },
+  });
+  expect(parsePopupView({ setup: { openModelId: 'model-1', drafts: ['BMW'] } }).setup).toEqual({
+    openModelId: 'model-1',
+    drafts: {},
+  });
+  expect(parsePopupView({ setup: { drafts: { make: 'BMW', model: 3 } } }).setup.drafts).toEqual({
+    make: 'BMW',
+  });
+});
+
+test('keeps only checked ids of cars, each once', () => {
+  const ids = [car(1), 'not-an-id', 4, null, car(1), car(2)];
+
+  expect(parsePopupView({ openCars: ids }).openCars).toEqual([car(1), car(2)]);
+  expect(parsePopupView({ ticked: ids }).ticked).toEqual([car(1), car(2)]);
+});
+
+test('holds to three ticked cars, and to no number of open ones', () => {
+  const ids = [car(1), car(2), car(3), car(4)];
+
+  expect(parsePopupView({ ticked: ids.slice(0, 3) }).ticked).toEqual(ids.slice(0, 3));
+  expect(parsePopupView({ ticked: ids }).ticked).toEqual(ids.slice(0, 3));
+  expect(parsePopupView({ openCars: ids }).openCars).toEqual(ids);
+});
+
+test('holds to 50 drafts, and does not count broken ones', () => {
+  const drafts = Object.fromEntries(Array.from({ length: 51 }, (_, n) => [`field-${n}`, 'text']));
+  const kept = (stored: object) =>
+    Object.keys(parsePopupView({ setup: { drafts: stored } }).setup.drafts);
+
+  expect(kept(drafts)).toHaveLength(50);
+  expect(kept(drafts)).not.toContain('field-50');
+  expect(kept({ broken: 1, ...drafts })).toContain('field-49');
+});
+
+test('holds to 2,000 characters in each draft', () => {
+  const drafts = { full: 'a'.repeat(2_000), over: 'b'.repeat(2_001) };
+
+  expect(parsePopupView({ setup: { drafts } }).setup.drafts).toEqual({
+    full: 'a'.repeat(2_000),
+    over: 'b'.repeat(2_000),
+  });
+});
+
+test('keeps the fields that it does not know, which a later version added', () => {
+  const later = { ...full, width: 'wide', setup: { ...full.setup, step: 2 } };
+
+  expect(parsePopupView(later)).toEqual(later);
+});
+
+test('reads the view from session storage', async () => {
+  get.mockResolvedValue({ popupView: full });
+
+  await expect(readPopupView()).resolves.toEqual(full);
+  expect(get).toHaveBeenCalledExactlyOnceWith('popupView');
+  expect(localGet).not.toHaveBeenCalled();
+});
+
+test('starts on Setup with nothing kept and no saved model', async () => {
+  await expect(readPopupView()).resolves.toEqual({ ...usual, screen: 'setup' });
+});
+
+test('starts on the shortlist with nothing kept and a saved model', async () => {
+  localGet.mockResolvedValue({
+    models: [{ id: 'model-1', make: 'BMW', model: '3 Series', mustHaves: [] }],
+  });
+
+  await expect(readPopupView()).resolves.toEqual(usual);
+});
+
+test('starts on the shortlist when the saved models cannot be read', async () => {
+  localGet.mockRejectedValue(new Error('Storage is broken'));
+
+  await expect(readPopupView()).resolves.toEqual(usual);
+});
+
+test('writes the whole view at each change, without waiting for the one before', () => {
+  set.mockReturnValue(new Promise<undefined>(() => undefined));
+  const keep = keeperOf(parsePopupView(full));
+
+  keep({ order: 'price' });
+  keep({ scroll: 10 });
+
+  expect(set.mock.calls).toEqual([
+    [{ popupView: { ...full, order: 'price' } }],
+    [{ popupView: { ...full, order: 'price', scroll: 10 } }],
+  ]);
+  expect(localSet).not.toHaveBeenCalled();
+});
+
+test('keeps the rest of Setup when one part of it changes', () => {
+  const later = { ...full, setup: { ...full.setup, step: 2 } };
+  const keep = keeperOf(parsePopupView(later));
+
+  keep({ setup: { drafts: { model: 'X1' } } });
+
+  expect(set).toHaveBeenCalledExactlyOnceWith({
+    popupView: { ...later, setup: { openModelId: 'model-2', step: 2, drafts: { model: 'X1' } } },
+  });
+});
+
+test('writes no more than it reads back', () => {
+  const keep = keeperOf(parsePopupView(undefined));
+
+  keep({ ticked: [car(1), car(2), car(3), car(4)], setup: { drafts: { a: 'x'.repeat(2_001) } } });
+
+  expect(set).toHaveBeenCalledExactlyOnceWith({
+    popupView: {
+      ...usual,
+      ticked: [car(1), car(2), car(3)],
+      setup: { openModelId: null, drafts: { a: 'x'.repeat(2_000) } },
+    },
+  });
+});
+
+test('goes on when a write is refused', async () => {
+  set.mockRejectedValue(new Error('Quota exceeded'));
+  const keep = keeperOf(parsePopupView(undefined));
+
+  keep({ screen: 'setup' });
+  await new Promise((done) => setTimeout(done));
+  keep({ screen: 'shortlist' });
+
+  expect(set).toHaveBeenCalledTimes(2);
+});

@@ -1,0 +1,124 @@
+import { isCarId, type CarId, type Order } from '@pick-of-the-lot/shared';
+import { fieldsOf, isText, readModels } from './stored.ts';
+
+// Keeps and restores where the user was in the popup: `popupView`, in session storage, which the popup alone
+// writes. The browser closes a popup without a warning, so the whole view is written at each change.
+// https://developer.chrome.com/docs/extensions/reference/api/storage#property-session
+
+const screens = ['shortlist', 'compare', 'setup'] as const;
+const orders: readonly Order[] = ['best', 'price', 'mileage', 'newest', 'last-seen'];
+
+const mostTicked = 3;
+const mostDrafts = 50;
+const longestDraft = 2_000;
+
+export type Screen = (typeof screens)[number];
+
+export interface PopupView {
+  screen: Screen;
+  modelId: string | null; // the one that the shortlist is narrowed to
+  order: Order;
+  scroll: number; // of the shortlist, in pixels
+  openCars: CarId[];
+  ticked: CarId[]; // three at most
+  showHidden: boolean;
+  showRemoved: boolean;
+  setup: {
+    openModelId: string | null;
+    drafts: Record<string, string>; // what isn't saved, by the field's name
+  };
+}
+
+/** What a change to the view names: the fields that change, and in Setup the parts that do. */
+export type ViewChange = Partial<Omit<PopupView, 'setup'>> & {
+  setup?: Partial<PopupView['setup']>;
+};
+
+const oneOf = <Value extends string>(
+  values: readonly Value[],
+  found: unknown,
+  fallback: Value,
+): Value => values.find((value) => value === found) ?? fallback;
+
+const idOrNull = (value: unknown) => (isText(value) ? value : null);
+
+/** The checked ids in what was kept, each once. */
+const carIds = (value: unknown): CarId[] =>
+  Array.isArray(value) ? [...new Set(value.filter(isCarId))] : [];
+
+function parseDrafts(value: unknown): Record<string, string> {
+  const drafts = Object.entries(fieldsOf(value)).flatMap(([name, text]) =>
+    typeof text === 'string' ? [[name, text.slice(0, longestDraft)] as const] : [],
+  );
+  return Object.fromEntries(drafts.slice(0, mostDrafts));
+}
+
+/**
+ * The view in what was kept, whatever that is: field by field, with a default for each. The fields that it doesn't
+ * know stay, so that going back a version and forward again loses nothing.
+ */
+export function parsePopupView(stored: unknown): PopupView {
+  const found = fieldsOf(stored);
+  const setup = fieldsOf(found.setup);
+  const { scroll } = found;
+  return {
+    ...found,
+    screen: oneOf(screens, found.screen, 'shortlist'),
+    modelId: idOrNull(found.modelId),
+    order: oneOf(orders, found.order, 'best'),
+    scroll: typeof scroll === 'number' && Number.isFinite(scroll) && scroll >= 0 ? scroll : 0,
+    openCars: carIds(found.openCars),
+    ticked: carIds(found.ticked).slice(0, mostTicked),
+    showHidden: found.showHidden === true,
+    showRemoved: found.showRemoved === true,
+    setup: {
+      ...setup,
+      openModelId: idOrNull(setup.openModelId),
+      drafts: parseDrafts(setup.drafts),
+    },
+  };
+}
+
+/** The view that was kept, or null when there's nothing to restore: none was kept, or it can't be read. */
+async function readKept(): Promise<PopupView | null> {
+  try {
+    const { popupView } = await chrome.storage.session.get('popupView');
+    return Object.keys(fieldsOf(popupView)).length > 0 ? parsePopupView(popupView) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether there's no saved model. When the models can't be read that isn't known, so the answer is no. */
+async function hasNoModel(): Promise<boolean> {
+  try {
+    return (await readModels()).models.length === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** The view to open with: the one that was kept, or else the usual one. */
+export async function readPopupView(): Promise<PopupView> {
+  const kept = await readKept();
+  if (kept) return kept;
+  return { ...parsePopupView(undefined), screen: (await hasNoModel()) ? 'setup' : 'shortlist' };
+}
+
+async function write(view: PopupView): Promise<void> {
+  try {
+    await chrome.storage.session.set({ popupView: view });
+  } catch {
+    // Only the place isn't kept, which may be lost. The popup works all the same.
+    return;
+  }
+}
+
+/** Takes each change to the view that the popup opened with, and writes the whole of it, without waiting. */
+export function keeperOf(opened: PopupView): (change: ViewChange) => void {
+  let view = opened;
+  return (change) => {
+    view = parsePopupView({ ...view, ...change, setup: { ...view.setup, ...change.setup } });
+    void write(view);
+  };
+}
