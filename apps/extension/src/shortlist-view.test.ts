@@ -153,10 +153,18 @@ const looks = (article: Element) =>
     return [verdict.dataset.tone, mark];
   });
 
-function choose(value: string): void {
-  filter().value = value;
-  filter().dispatchEvent(new Event('change'));
+function pick(select: HTMLSelectElement, value: string): void {
+  select.value = value;
+  select.dispatchEvent(new Event('change'));
 }
+
+const choose = (value: string) => pick(filter(), value);
+
+/** The popup's two choices: the order of the rows, and the model that they're narrowed to. */
+const popupFilter = () => byId<HTMLSelectElement>('shortlist-model');
+const sortBy = () => byId<HTMLSelectElement>('order');
+const chooseModel = (value: string) => pick(popupFilter(), value);
+const chooseOrder = (value: string) => pick(sortBy(), value);
 
 test("shows each car's facts, rounded score and verdicts", async () => {
   // Registered 2024-09-30 with 42,909 miles: the spec's worked example.
@@ -275,27 +283,152 @@ test('compares the price with stored cars that are not listed, such as removed o
 
 test('narrows the list to one model, and back to all', async () => {
   store([car(1), car(2, { make: 'Audi', model: 'A4' })]);
-  await setUp(document);
-  expect(texts(filter(), 'option')).toEqual(['All models', 'BMW X5', 'Audi A4']);
+  await openShortlist();
+  expect(texts(popupFilter(), 'option')).toEqual(['All models', 'BMW X5', 'Audi A4']);
   expect(titles()).toHaveLength(2);
 
-  choose('two');
+  chooseModel('two');
   expect(titles()).toEqual(['Audi A4 Car 2']);
-  choose('one');
+  chooseModel('one');
   expect(titles()).toEqual(['BMW X5 ESTATE Car 1']);
-  choose('');
+  chooseModel('');
   expect(titles()).toHaveLength(2);
 });
 
 test('gives a car to the longest model that it matches', async () => {
   const x5m = { ...x5, id: 'three', model: 'X5 M' };
   store([car(1), car(2, { model: 'X5 M ESTATE' })], [x5, x5m]);
-  await setUp(document);
+  await openShortlist();
 
-  choose('one');
+  chooseModel('one');
   expect(titles()).toEqual(['BMW X5 ESTATE Car 1']);
-  choose('three');
+  chooseModel('three');
   expect(titles()).toEqual(['BMW X5 M ESTATE Car 2']);
+});
+
+/** Three cars that each of the five orders puts differently. */
+const unlike = () => [
+  car(1, { price: 40_000, mileage: 10_000, registeredOn: '2024-01-10' }),
+  car(2, { price: 30_000, mileage: 60_000, registeredOn: '2024-06-01', lastSeenAt: now - day }),
+  car(3, { price: 45_000, mileage: 5_000, registeredOn: '2025-03-01', lastSeenAt: now - 2 * day }),
+];
+
+const titlesOf = (numbers: number[]) => numbers.map((n) => `BMW X5 ESTATE Car ${n}`);
+
+const listName = () => byId('cars').getAttribute('aria-label');
+
+test('offers the five orders, and starts with the best first', async () => {
+  store(unlike());
+  await openShortlist();
+
+  expect(texts(sortBy(), 'option')).toEqual([
+    'Best first',
+    'Lowest price',
+    'Lowest mileage',
+    'Newest',
+    'Last seen',
+  ]);
+  expect(sortBy().value).toBe('best');
+  expect(titles()).toEqual(titlesOf([1, 3, 2]));
+});
+
+test.each([
+  ['price', [2, 1, 3], 'Cars, lowest price first'],
+  ['mileage', [3, 1, 2], 'Cars, lowest mileage first'],
+  ['newest', [3, 2, 1], 'Cars, newest first'],
+  ['last-seen', [1, 2, 3], 'Cars, last seen first'],
+  ['best', [1, 3, 2], 'Cars, best first'],
+])('puts the rows in the order %s', async (order, numbers, name) => {
+  store(unlike());
+  await openShortlist();
+  chooseOrder(order === 'best' ? 'price' : 'best');
+
+  chooseOrder(order);
+  expect(titles()).toEqual(titlesOf(numbers));
+  expect(listName()).toBe(name);
+});
+
+test('keeps the cars that lack a must-have after the others, each in the chosen order', async () => {
+  const wanting = { ...x5, mustHaves: [{ name: 'Tow bar', wordings: ['Tow bar'] }] };
+  const lines = Array.from({ length: 15 }, (_, i) => `Option ${i}`);
+  store(
+    [
+      car(1, { price: 40_000 }),
+      car(2, { price: 35_000 }),
+      car(3, { price: 30_000, options: lines }),
+      car(4, { price: 25_000, options: lines }),
+    ],
+    [wanting],
+  );
+  await openShortlist();
+
+  chooseOrder('price');
+  expect(titles()).toEqual(titlesOf([2, 1, 4, 3]));
+});
+
+test('keeps the order and the model, and brings them back as the popup opens', async () => {
+  store([car(1), car(2, { price: 30_000 }), car(3, { make: 'Audi', model: 'A4' })]);
+  await openShortlist();
+  chooseOrder('price');
+  chooseModel('one');
+  expect(kept.popupView).toMatchObject({ order: 'price', modelId: 'one' });
+
+  await openShortlist();
+
+  expect(sortBy().value).toBe('price');
+  expect(popupFilter().value).toBe('one');
+  expect(titles()).toEqual(titlesOf([2, 1]));
+
+  chooseModel('');
+  expect(kept.popupView).toMatchObject({ modelId: null });
+});
+
+test('falls back to all models when the chosen one has gone since, without a message', async () => {
+  store([car(1), car(2, { make: 'Audi', model: 'A4' })]);
+  await openShortlist();
+  chooseModel('one');
+
+  store([car(2, { make: 'Audi', model: 'A4' })], [a4]);
+  await openShortlist();
+
+  expect(popupFilter().value).toBe('');
+  expect(titles()).toEqual(['Audi A4 Car 2']);
+  expect(kept.popupView).toMatchObject({ modelId: null });
+  expect(status()).toBe('');
+});
+
+test("doesn't forget the chosen model when the models can't be read", async () => {
+  store([car(1)]);
+  await openShortlist();
+  chooseModel('one');
+
+  get.mockRejectedValue(new Error('broken'));
+  await openShortlist();
+
+  expect(kept.popupView).toMatchObject({ modelId: 'one' });
+});
+
+test("keeps another model's rows open while the list is narrowed", async () => {
+  store([car(1), car(2, { make: 'Audi', model: 'A4' })]);
+  await openShortlist();
+  openRows(...articles());
+
+  chooseModel('two');
+  chooseModel('');
+
+  expect(expanded()).toEqual(['true', 'true']);
+  expect(kept.popupView).toMatchObject({ openCars: [idOf(1), idOf(2)] });
+});
+
+test('forgets no open car when the order is chosen before the cars are read', async () => {
+  kept = { popupView: { openCars: [idOf(1)] } };
+  get.mockReturnValue(new Promise(() => {}));
+  document.body.innerHTML = bodyOf(popupHtml);
+  void setUpRows(document, await openPopup(document));
+
+  chooseOrder('price');
+
+  expect(kept.popupView).toMatchObject({ order: 'price', openCars: [idOf(1)] });
 });
 
 test('opens a car page in a new tab, at an address built from the id', async () => {
@@ -338,20 +471,21 @@ test('notes an ex-demonstrator and a reserved car, without changing the score', 
 
 test('follows changes in storage, and keeps the chosen model', async () => {
   store([car(1)]);
-  await setUp(document);
-  choose('one');
+  await openShortlist();
+  chooseModel('one');
 
   store([car(1), car(2, { mileage: 60_000 }), car(3, { make: 'Audi', model: 'A4' })]);
   changed({ cars: {} }, 'local');
   await vi.waitFor(() => expect(titles()).toEqual(['BMW X5 ESTATE Car 1', 'BMW X5 ESTATE Car 2']));
-  expect(filter().value).toBe('one');
+  expect(popupFilter().value).toBe('one');
 
-  // The chosen model is removed in Settings.
+  // The chosen model is removed in Setup.
   store([car(3, { make: 'Audi', model: 'A4' })], [a4]);
   changed({ models: {} }, 'local');
   await vi.waitFor(() => expect(titles()).toEqual(['Audi A4 Car 3']));
-  expect(filter().value).toBe('');
-  expect(texts(filter(), 'option')).toEqual(['All models', 'Audi A4']);
+  expect(popupFilter().value).toBe('');
+  expect(texts(popupFilter(), 'option')).toEqual(['All models', 'Audi A4']);
+  expect(kept.popupView).toMatchObject({ modelId: null });
 });
 
 test('judges by the mileage numbers as soon as they change', async () => {
@@ -731,7 +865,6 @@ const removedArticles = () => [...removedList().querySelectorAll('article')];
 const removedTitles = () => removedArticles().map((each) => each.querySelector('h2')?.textContent);
 const done = () => byId('removal').textContent;
 const buttonIn = (article: Element | undefined) => article!.querySelector('button')!;
-const titlesOf = (numbers: number[]) => numbers.map((n) => `BMW X5 ESTATE Car ${n}`);
 
 /** Answers set-removed as the worker does: it writes, and the page hears of the change. */
 function asWorker(): void {

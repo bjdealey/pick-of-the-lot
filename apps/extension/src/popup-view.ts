@@ -6,7 +6,7 @@ import { fieldsOf, isText, readModels } from './stored.ts';
 // https://developer.chrome.com/docs/extensions/reference/api/storage#property-session
 
 const screens = ['shortlist', 'compare', 'setup'] as const;
-const orders: readonly Order[] = ['best', 'price', 'mileage', 'newest', 'last-seen'];
+export const orders: readonly Order[] = ['best', 'price', 'mileage', 'newest', 'last-seen'];
 
 const mostTicked = 3;
 const mostDrafts = 50;

@@ -1,4 +1,6 @@
 import {
+  inOrder,
+  matchModel,
   mileageReason,
   notListedReason,
   priceReason,
@@ -8,16 +10,19 @@ import {
   verdictsFor,
   type Car,
   type MustHaveState,
+  type Order,
   type Ranked,
+  type SavedModel,
   type Tone,
   type Verdicts,
 } from '@pick-of-the-lot/shared';
 import { giveTone } from './looks.ts';
 import { find, maker } from './page.ts';
-import type { OpenedPopup } from './popup-view.ts';
+import { orders, type OpenedPopup } from './popup-view.ts';
 import { readShortlist } from './stored.ts';
 
-// The popup's Shortlist: a row for each car of the saved models, best first. Each opens for the full reasons.
+// The popup's Shortlist: a row for each car of the saved models, in the chosen order, of all models or of one.
+// Each opens for the full reasons.
 
 /** A car page's address is this and its id, which the reading of storage has checked. */
 const carPages = 'https://www.sytner.co.uk/vehicle-details/';
@@ -28,6 +33,15 @@ const dateOf = (at: number) =>
   new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
 const dayMs = 24 * 60 * 60 * 1000;
+
+/** What a screen reader hears the list called, by its order. */
+const listNames: Record<Order, string> = {
+  best: 'Cars, best first',
+  price: 'Cars, lowest price first',
+  mileage: 'Cars, lowest mileage first',
+  newest: 'Cars, newest first',
+  'last-seen': 'Cars, last seen first',
+};
 
 /** After this many days without being seen, a car may well have been sold. */
 const maySoldAfterDays = 7;
@@ -56,16 +70,26 @@ function notesOf(car: Car, now: number): string[] {
 const isListed = (car: Car, now: number) =>
   car.goneAt === null && !car.removedByUser && seenLately(car.lastSeenAt, now);
 
-/** Fills the popup's Shortlist in from what is stored, and keeps it so. Which rows are open is kept too. */
+/**
+ * Fills the popup's Shortlist in from what is stored, and keeps it so. The order, the model and which rows are
+ * open are kept too.
+ */
 export async function setUp(page: Document, { view, keep }: OpenedPopup): Promise<void> {
   const heading = find<HTMLElement>(page, '#shortlist-heading');
   const status = find(page, '#status');
   const list = find<HTMLOListElement>(page, '#cars');
+  const orderChoice = find<HTMLSelectElement>(page, '#order');
+  const modelChoice = find<HTMLSelectElement>(page, '#shortlist-model');
 
   /** The number of the newest read. An older one that ends after it is out of date. */
   let latest = 0;
   /** The cars whose rows are open. */
   const open = new Set(view.openCars);
+  let { order, modelId } = view;
+  /** What the rows were made from at the last read, best first. */
+  let ranked: Ranked[] = [];
+  let models: SavedModel[] = [];
+  let now = Date.now();
 
   const { element, action } = maker(page);
 
@@ -219,30 +243,62 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
     keep({ openCars: [...open] });
   }
 
-  function showCars(ranked: Ranked[], now: number): void {
+  function showCars(): void {
     // The rows are made again, so the focus goes back to the same car, and to its link or its button.
     const focused = page.activeElement?.closest<HTMLElement>('#cars > li')?.dataset.id;
     const onButton = page.activeElement?.matches('button') ?? false;
-    leaveOutGone(ranked);
-    // Best first, and those that lack a must-have after the others.
-    const lacking = ranked.filter(({ judgement }) => judgement.hidden);
-    const others = ranked.filter(({ judgement }) => !judgement.hidden);
+    const chosen =
+      modelId === null
+        ? ranked
+        : ranked.filter(({ car }) => matchModel(car, models)?.id === modelId);
+    const ordered = inOrder(chosen, order);
+    // Those that lack a must-have are after the others.
+    const lacking = ordered.filter(({ judgement }) => judgement.hidden);
+    const others = ordered.filter(({ judgement }) => !judgement.hidden);
     list.replaceChildren(...[...others, ...lacking].map((each) => row(each, now)));
+    list.setAttribute('aria-label', listNames[order]);
     if (!focused) return;
     const within = onButton ? 'button' : 'a';
     const same = list.querySelector<HTMLElement>(`li[data-id="${focused}"] ${within}`);
     (same ?? heading).focus();
   }
 
+  /** The saved models to choose from, with the chosen one. One that has gone is no longer chosen. */
+  function showModels(): void {
+    if (modelId !== null && !models.some(({ id }) => id === modelId)) {
+      modelId = null;
+      keep({ modelId });
+    }
+    const options = [
+      { id: '', name: 'All models' },
+      ...models.map(({ id, make, model }) => ({ id, name: `${make} ${model}` })),
+    ].map(({ id, name }) => {
+      const option = element('option', name);
+      option.value = id;
+      return option;
+    });
+    // Left alone when nothing has changed, so that an open list of them doesn't shut.
+    const same =
+      options.length === modelChoice.options.length &&
+      options.every((option, i) => option.isEqualNode(modelChoice.options[i] ?? null));
+    if (!same) modelChoice.replaceChildren(...options);
+    modelChoice.value = modelId ?? '';
+  }
+
   async function refresh(): Promise<void> {
     const mine = ++latest;
     try {
-      const { cars, models, settings } = await readShortlist();
+      const stored = await readShortlist();
       if (mine !== latest) return;
-      const now = Date.now();
-      const all = Object.values(cars);
+      now = Date.now();
+      const all = Object.values(stored.cars);
       const listed = all.filter((car) => isListed(car, now));
-      showCars(rankCars(listed, models, all, settings, now), now);
+      models = stored.models;
+      ranked = rankCars(listed, models, all, stored.settings, now);
+      // Of all models: a row stays open while the list is narrowed to another one.
+      leaveOutGone(ranked);
+      showModels();
+      showCars();
       status.textContent = '';
     } catch {
       if (mine === latest) {
@@ -251,6 +307,18 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
       }
     }
   }
+
+  orderChoice.value = order;
+  orderChoice.addEventListener('change', () => {
+    order = orders.find((each) => each === orderChoice.value) ?? 'best';
+    keep({ order });
+    showCars();
+  });
+  modelChoice.addEventListener('change', () => {
+    modelId = modelChoice.value || null;
+    keep({ modelId });
+    showCars();
+  });
 
   // Such as a car that is seen while browsing, or a number that is saved in Setup.
   chrome.storage.onChanged.addListener((changes, area) => {
