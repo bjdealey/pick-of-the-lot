@@ -14,9 +14,12 @@ test('keeps new mileage numbers after a reload @smoke', async ({ extension }) =>
   await expect(heavy).toHaveValue('15000');
   await expect(popup.getByRole('checkbox')).toHaveCount(0);
 
-  // The focus starts on the header's name, before its two buttons.
+  // The focus starts on the header's name, before its two buttons and the field that finds models.
+  await expect(popup.getByRole('searchbox')).toBeEnabled();
   await popup.keyboard.press('Tab');
   await popup.keyboard.press('Tab');
+  await popup.keyboard.press('Tab');
+  await expect(popup.getByRole('searchbox')).toBeFocused();
   await popup.keyboard.press('Tab');
   await expect(normal).toBeFocused();
   await popup.keyboard.press('ControlOrMeta+a');

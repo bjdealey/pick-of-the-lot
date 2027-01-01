@@ -31,6 +31,26 @@
       <!-- Setup. -->
       <section id="setup" aria-labelledby="setup-heading" hidden>
         <h2 id="setup-heading" tabindex="-1">Setup</h2>
+        <section class="panel" aria-labelledby="models-heading">
+          <h3 id="models-heading">Models</h3>
+          <p id="no-models" hidden>You don't follow any models yet.</p>
+          <ul id="models" aria-labelledby="models-heading"></ul>
+          <p id="models-full" hidden></p>
+          <p>
+            <label for="model-search">Add a model seen on Sytner</label>
+            <!-- Disabled until the models are read: loading them can't overwrite what was typed. -->
+            <input
+              type="search"
+              id="model-search"
+              autocomplete="off"
+              aria-describedby="models-full"
+              disabled
+            />
+          </p>
+          <ul id="seen-models" aria-label="Models seen on Sytner"></ul>
+          <p id="no-match" role="status"></p>
+          <p id="models-status" role="status"></p>
+        </section>
         <!-- novalidate: the script says why a number can't be saved, in text tied to its field. -->
         <form id="mileage" class="panel" novalidate aria-labelledby="mileage-heading">
           <h3 id="mileage-heading">Mileage</h3>
