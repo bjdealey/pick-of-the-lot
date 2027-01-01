@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { labelsFor, labelText } from './labels.ts';
-import type { Judgement, Label, MustHaveState } from './types.ts';
+import { labelsFor, labelText, toneOf, verdictsFor } from './labels.ts';
+import type { Judgement, Label, MustHaveState, Tone, Verdict } from './types.ts';
 
 /** A read car with no must-haves, normal miles and too few cars to compare it with. */
 const judgement = (facts: Partial<Judgement> = {}): Judgement => ({
@@ -130,6 +130,8 @@ describe('the labels together', () => {
 
 describe("a label's words", () => {
   it.each<[Label, string]>([
+    [{ kind: 'score', score: 92 }, 'Score 92'],
+    [{ kind: 'score', score: 0 }, 'Score 0'],
     [{ kind: 'missing', name: 'Panoramic roof', more: 0 }, 'Missing: Panoramic roof'],
     [{ kind: 'missing', name: 'Panoramic roof', more: 2 }, 'Missing: Panoramic roof +2'],
     [{ kind: 'not-listed', name: 'Tow bar', more: 0 }, 'Not listed: Tow bar'],
@@ -142,5 +144,113 @@ describe("a label's words", () => {
     [{ kind: 'looks-good' }, 'Looks good'],
   ])('for %j are "%s"', (label, words) => {
     expect(labelText(label)).toBe(words);
+  });
+});
+
+describe("a label's tone", () => {
+  it.each<[Label, Tone]>([
+    [{ kind: 'good-price' }, 'good'],
+    [{ kind: 'looks-good' }, 'good'],
+    [{ kind: 'not-listed', name: 'Tow bar', more: 0 }, 'caution'],
+    [{ kind: 'high-miles' }, 'caution'],
+    [{ kind: 'unread' }, 'caution'],
+    [{ kind: 'missing', name: 'Tow bar', more: 0 }, 'bad'],
+    [{ kind: 'heavy-miles' }, 'bad'],
+    [{ kind: 'pricey' }, 'bad'],
+    [{ kind: 'score', score: 80 }, 'good'],
+    [{ kind: 'score', score: 79 }, 'caution'],
+    [{ kind: 'score', score: 60 }, 'caution'],
+    [{ kind: 'score', score: 59 }, 'bad'],
+  ])('for %j is %s', (label, tone) => {
+    expect(toneOf(label)).toBe(tone);
+  });
+});
+
+const verdictsOf = (facts: Partial<Judgement>) => verdictsFor(judgement(facts));
+
+describe('the verdict on the score', () => {
+  it.each<[number, number, Tone]>([
+    [100, 100, 'good'],
+    [80, 80, 'good'],
+    [79.5, 80, 'good'],
+    [79.4, 79, 'caution'],
+    [60, 60, 'caution'],
+    [59.5, 60, 'caution'],
+    [59.4, 59, 'bad'],
+    [0, 0, 'bad'],
+  ])('for %f shows %i, which is %s', (score, shown, tone) => {
+    expect(verdictsOf({ score }).score).toEqual({ shown, tone });
+  });
+
+  it('is null for a car that lacks a must-have', () => {
+    expect(verdictsOf({ mustHaves: mustHaves('listed', 'missing') }).score).toBeNull();
+  });
+
+  it.each(['not-listed', 'unread'] as const)('is there with a must-have %s', (state) => {
+    const verdicts = verdictsOf({ score: 85, mustHaves: mustHaves(state) });
+    expect(verdicts.score).toEqual({ shown: 85, tone: 'good' });
+  });
+});
+
+describe('the verdict on the price', () => {
+  it.each<[number, Verdict]>([
+    [-0.0501, { words: 'Good price', tone: 'good' }],
+    [-0.05, { words: 'Fair price', tone: 'neutral' }],
+    [0, { words: 'Fair price', tone: 'neutral' }],
+    [0.05, { words: 'Fair price', tone: 'neutral' }],
+    [0.0501, { words: 'Pricey for spec', tone: 'bad' }],
+  ])('for a difference of %f is %j', (diff, verdict) => {
+    expect(verdictsOf({ price: price(diff) }).price).toEqual(verdict);
+  });
+
+  it.each<Judgement['price']>([
+    { kind: 'too-few', similar: 3 },
+    { kind: 'excludes-vat' },
+    { kind: 'no-facts' },
+  ])("is 'Not compared' without a comparison: $kind", (noComparison) => {
+    expect(verdictsOf({ price: noComparison }).price).toEqual({
+      words: 'Not compared',
+      tone: 'neutral',
+    });
+  });
+});
+
+describe('the verdict on the mileage', () => {
+  it.each<['normal' | 'high' | 'heavy', Verdict]>([
+    ['normal', { words: 'Normal miles', tone: 'good' }],
+    ['high', { words: 'High miles', tone: 'caution' }],
+    ['heavy', { words: 'Heavy miles', tone: 'bad' }],
+  ])('for %s miles is %j', (band, verdict) => {
+    expect(verdictsOf({ mileage: miles(band) }).mileage).toEqual(verdict);
+  });
+
+  it.each(['no-mileage', 'no-age'] as const)("is 'Not judged' for %s", (kind) => {
+    expect(verdictsOf({ mileage: { kind } }).mileage).toEqual({
+      words: 'Not judged',
+      tone: 'neutral',
+    });
+  });
+});
+
+describe('the verdict on the must-haves', () => {
+  it.each<[MustHaveState[], string, Tone]>([
+    [[], 'None set', 'neutral'],
+    [['listed', 'missing'], 'Missing: Extra 2', 'bad'],
+    [['missing', 'not-listed', 'missing'], 'Missing: Extra 1 +1', 'bad'],
+    [['listed', 'not-listed'], 'Not listed: Extra 2', 'caution'],
+    [['not-listed', 'not-listed', 'not-listed'], 'Not listed: Extra 1 +2', 'caution'],
+    [['listed'], 'Listed', 'good'],
+    [['listed', 'listed', 'listed'], 'All 3 listed', 'good'],
+  ])('for %j is "%s", which is %s', (states, words, tone) => {
+    expect(verdictsOf({ mustHaves: mustHaves(...states) }).mustHaves).toEqual({ words, tone });
+  });
+
+  it("is 'Options not read' for a car that isn't read", () => {
+    const facts = { read: false, mustHaves: mustHaves('unread', 'unread') };
+    expect(verdictsOf(facts).mustHaves).toEqual({ words: 'Options not read', tone: 'caution' });
+  });
+
+  it("is 'None set' for a car that isn't read, whose model has none", () => {
+    expect(verdictsOf({ read: false }).mustHaves).toEqual({ words: 'None set', tone: 'neutral' });
   });
 });

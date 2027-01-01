@@ -1,6 +1,6 @@
-/** The short labels that a judgement gets on a card. */
-import { priceRules } from './constants.ts';
-import type { Judgement, Label } from './types.ts';
+/** What a judgement says: the short labels that it gets on a card, and its verdicts. */
+import { priceRules, scoreRules } from './constants.ts';
+import type { Judgement, Label, Tone, Verdict, Verdicts } from './types.ts';
 
 /** The label for the must-haves that are missing, or else for those that aren't listed. */
 function mustHaveLabel({ mustHaves }: Judgement): Label[] {
@@ -40,7 +40,7 @@ export function labelsFor(judgement: Judgement): Label[] {
   return labels;
 }
 
-const fixedWords: Record<Exclude<Label['kind'], 'missing' | 'not-listed'>, string> = {
+const fixedWords: Record<Exclude<Label['kind'], 'score' | 'missing' | 'not-listed'>, string> = {
   'heavy-miles': 'Heavy miles',
   'high-miles': 'High miles',
   pricey: 'Pricey for spec',
@@ -51,7 +51,70 @@ const fixedWords: Record<Exclude<Label['kind'], 'missing' | 'not-listed'>, strin
 
 /** The words that a label shows. */
 export function labelText(label: Label): string {
+  if (label.kind === 'score') return `Score ${label.score}`;
   if (label.kind !== 'missing' && label.kind !== 'not-listed') return fixedWords[label.kind];
   const start = label.kind === 'missing' ? 'Missing' : 'Not listed';
   return `${start}: ${label.name}${label.more > 0 ? ` +${label.more}` : ''}`;
+}
+
+const tones: Record<Exclude<Label['kind'], 'score'>, Tone> = {
+  missing: 'bad',
+  'not-listed': 'caution',
+  'heavy-miles': 'bad',
+  'high-miles': 'caution',
+  pricey: 'bad',
+  'good-price': 'good',
+  unread: 'caution',
+  'looks-good': 'good',
+};
+
+/** The tone of a score as it's shown, so already rounded. */
+function scoreTone(shown: number): Tone {
+  if (shown >= scoreRules.goodFrom) return 'good';
+  return shown >= scoreRules.cautionFrom ? 'caution' : 'bad';
+}
+
+/** The tone that a label's look has. */
+export function toneOf(label: Label): Tone {
+  return label.kind === 'score' ? scoreTone(label.score) : tones[label.kind];
+}
+
+const asVerdict = (label: Label): Verdict => ({ words: labelText(label), tone: toneOf(label) });
+
+const neutral = (words: string): Verdict => ({ words, tone: 'neutral' });
+
+function priceVerdict(judgement: Judgement): Verdict {
+  const [label] = priceLabel(judgement);
+  if (label) return asVerdict(label);
+  return neutral(judgement.price.kind === 'compared' ? 'Fair price' : 'Not compared');
+}
+
+function mileageVerdict(judgement: Judgement): Verdict {
+  const [label] = mileageLabel(judgement);
+  if (label) return asVerdict(label);
+  if (judgement.mileage.kind !== 'judged') return neutral('Not judged');
+  return { words: 'Normal miles', tone: 'good' };
+}
+
+function mustHavesVerdict(judgement: Judgement): Verdict {
+  const { read, mustHaves } = judgement;
+  if (mustHaves.length === 0) return neutral('None set');
+  const [label] = mustHaveLabel(judgement);
+  if (label?.kind === 'missing') return asVerdict(label);
+  if (!read) return { words: 'Options not read', tone: 'caution' };
+  if (label) return asVerdict(label);
+  const words = mustHaves.length === 1 ? 'Listed' : `All ${mustHaves.length} listed`;
+  return { words, tone: 'good' };
+}
+
+/** The score, price, mileage and must-have verdicts, each in words and with a tone. */
+export function verdictsFor(judgement: Judgement): Verdicts {
+  const lacksOne = judgement.mustHaves.some(({ state }) => state === 'missing');
+  const shown = Math.round(judgement.score);
+  return {
+    score: lacksOne ? null : { shown, tone: scoreTone(shown) },
+    price: priceVerdict(judgement),
+    mileage: mileageVerdict(judgement),
+    mustHaves: mustHavesVerdict(judgement),
+  };
 }
