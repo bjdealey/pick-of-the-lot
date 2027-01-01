@@ -1,10 +1,10 @@
 import { asWords, modelLimits, type SavedModel } from '@pick-of-the-lot/shared';
-import { find, say, send } from './page.ts';
+import { find, maker, say, send } from './page.ts';
 import { readModels, type SeenModel } from './stored.ts';
 
 const couldNotSave = "Couldn't save. Nothing was changed.";
 
-const nameOf = ({ make, model }: SavedModel) => `${make} ${model}`;
+export const nameOf = ({ make, model }: SavedModel) => `${make} ${model}`;
 
 /** Each different one once, ignoring case, as it was first written. */
 function distinct(texts: string[]): string[] {
@@ -36,19 +36,7 @@ export async function setUp(page: Document): Promise<void> {
   let newId = crypto.randomUUID() as string;
   let busy = false;
 
-  function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = '') {
-    const made = page.createElement(tag);
-    made.textContent = text;
-    return made;
-  }
-
-  function action(name: string, text: string, label?: string): HTMLButtonElement {
-    const button = element('button', text);
-    button.type = 'button';
-    button.dataset.action = name;
-    if (label) button.setAttribute('aria-label', label);
-    return button;
-  }
+  const { element, action } = maker(page);
 
   function item(saved: SavedModel): HTMLLIElement {
     const row = element('li');
@@ -59,6 +47,8 @@ export async function setUp(page: Document): Promise<void> {
         element('span', name),
         action('edit', 'Edit', `Edit ${name}`),
         action('remove', 'Remove', `Remove ${name}`),
+        // must-haves-form.ts answers this one.
+        action('must-haves', 'Must-haves', `Must-haves of ${name}`),
       );
       return row;
     }

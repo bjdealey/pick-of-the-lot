@@ -1,5 +1,12 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { parseCars, parseModels, parseSettings, readSettings, saveSettings } from './stored.ts';
+import {
+  parseCars,
+  parseModels,
+  parseSettings,
+  readSettings,
+  saveModel,
+  saveSettings,
+} from './stored.ts';
 
 const get = vi.fn();
 const set = vi.fn();
@@ -241,4 +248,22 @@ test('keeps the option lines that are text', () => {
 
 test('leaves out of a car what another version added', () => {
   expect(parseCars({ [id]: { ...car, later: 1 } })).toEqual({ [id]: car });
+});
+
+test('keeps the fields it does not know of a must-have that is renamed', async () => {
+  const other = { name: 'Massage seats', wordings: ['Massage seats'], weight: 1 };
+  get.mockResolvedValue({ models: [{ ...x5, mustHaves: [{ ...towbar, weight: 2 }, other] }] });
+  const renamed = { name: 'Hitch', wordings: ['Hitch'] };
+  await saveModel({ ...x5, mustHaves: [renamed, { name: other.name, wordings: other.wordings }] });
+  expect(set).toHaveBeenCalledWith({
+    models: [{ ...x5, mustHaves: [{ ...renamed, weight: 2 }, other] }],
+  });
+});
+
+test('gives a new must-have none of a removed one’s fields', async () => {
+  get.mockResolvedValue({ models: [{ ...x5, mustHaves: [{ ...towbar, weight: 2 }] }] });
+  const added = { name: 'Hitch', wordings: ['Hitch'] };
+  const more = { name: 'Sunroof', wordings: ['Sunroof'] };
+  await saveModel({ ...x5, mustHaves: [added, more] });
+  expect(set).toHaveBeenCalledWith({ models: [{ ...x5, mustHaves: [added, more] }] });
 });

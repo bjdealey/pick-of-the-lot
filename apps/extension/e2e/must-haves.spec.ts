@@ -1,0 +1,180 @@
+import { expect, test, type Extension } from './factory/extension.ts';
+
+type Page = Awaited<ReturnType<Extension['open']>>;
+type Locator = ReturnType<Page['getByRole']>;
+
+// The settings page is the extension's own, so this flow needs no sample of the site.
+
+/** Moves the focus with Tab, as the user does, until it's on this. */
+async function tabTo(page: Page, target: Locator): Promise<void> {
+  for (let presses = 0; presses < 150; presses += 1) {
+    if (await target.evaluate((element) => element === document.activeElement)) return;
+    await page.keyboard.press('Tab');
+  }
+  await expect(target).toBeFocused();
+}
+
+function parts(settings: Page) {
+  const region = settings.getByRole('region', { name: 'Must-haves of BMW X5' });
+  const form = region.getByRole('form');
+  return {
+    region,
+    form,
+    heading: region.getByRole('heading', { name: 'Must-haves of BMW X5' }),
+    name: form.getByRole('combobox', { name: 'Name' }),
+    others: form.getByRole('textbox', { name: 'Other wordings, one on each line (up to 9)' }),
+    list: region.getByRole('list', { name: 'Must-haves of BMW X5' }),
+    wordings: (of: string) =>
+      region.getByRole('list', { name: `Wordings of ${of}` }).getByRole('listitem'),
+    status: region.getByRole('status'),
+    button: (name: string) => settings.getByRole('button', { name, exact: true }),
+  };
+}
+
+/** The settings page with these must-haves stored for a BMW X5, and them open. */
+async function openStored(extension: Extension, count: number): Promise<Page> {
+  const settings = await extension.open('settings.html');
+  await expect(settings.getByRole('button', { name: 'Add model' })).toBeEnabled();
+  await settings.evaluate(
+    (howMany) =>
+      chrome.storage.local.set({
+        models: [
+          {
+            id: 'seeded',
+            make: 'BMW',
+            model: 'X5',
+            mustHaves: Array.from({ length: howMany }, (_, n) => ({
+              name: `Option ${n}`,
+              wordings: [`Option ${n}`],
+            })),
+          },
+        ],
+      }),
+    count,
+  );
+  await settings.getByRole('button', { name: 'Must-haves of BMW X5' }).click();
+  await expect(parts(settings).heading).toBeFocused();
+  return settings;
+}
+
+const panoramic = [
+  'Panoramic roof',
+  'panoramic sunroof',
+  'panoramic glass roof',
+  'panoramic glass sunroof',
+];
+
+test('sets the must-haves of a model by keyboard, and keeps them @smoke', async ({ extension }) => {
+  const settings = await extension.open('settings.html');
+  const { region, heading, name, others, list, wordings, status, button } = parts(settings);
+  await expect(button('Add model')).toBeEnabled();
+  await tabTo(settings, settings.getByRole('combobox', { name: 'Make' }));
+  await settings.keyboard.type('BMW');
+  await settings.keyboard.press('Tab');
+  await settings.keyboard.type('X5');
+  await settings.keyboard.press('Enter');
+  await expect(region).toBeHidden();
+
+  await tabTo(settings, button('Must-haves of BMW X5'));
+  await settings.keyboard.press('Enter');
+  await expect(heading).toBeFocused();
+
+  // A starter name fills in its other wordings.
+  await tabTo(settings, name);
+  await settings.keyboard.type('Panoramic roof');
+  await expect(others).toHaveValue(panoramic.slice(1).join('\n'));
+  await settings.keyboard.press('Enter');
+  await expect(status).toHaveText('Added Panoramic roof.');
+  await expect(wordings('Panoramic roof')).toHaveText(panoramic);
+  await expect(name).toBeFocused();
+
+  // Any other name starts with itself.
+  await settings.keyboard.type('Massage seats');
+  await expect(others).toHaveValue('');
+  await settings.keyboard.press('Enter');
+  await expect(wordings('Massage seats')).toHaveText(['Massage seats']);
+
+  // Change the wordings: one removed, one changed, one added.
+  await tabTo(settings, button('Edit Panoramic roof'));
+  await settings.keyboard.press('Enter');
+  await expect(name).toBeFocused();
+  await settings.keyboard.press('Tab');
+  await expect(others).toBeFocused();
+  await settings.keyboard.press('ControlOrMeta+a');
+  await settings.keyboard.type('panorama roof');
+  await settings.keyboard.press('Enter');
+  await settings.keyboard.type('glass roof');
+  await tabTo(settings, button('Save must-have'));
+  await settings.keyboard.press('Enter');
+  await expect(status).toHaveText('Saved.');
+  await expect(button('Edit Panoramic roof')).toBeFocused();
+
+  await settings.reload();
+  await button('Must-haves of BMW X5').click();
+  await expect(wordings('Panoramic roof')).toHaveText([
+    'Panoramic roof',
+    'panorama roof',
+    'glass roof',
+  ]);
+  await expect(wordings('Massage seats')).toHaveText(['Massage seats']);
+
+  // Rename, and the first wording follows.
+  await tabTo(settings, button('Edit Massage seats'));
+  await settings.keyboard.press('Enter');
+  await settings.keyboard.press('ControlOrMeta+a');
+  await settings.keyboard.type('Ventilated seats');
+  await settings.keyboard.press('Enter');
+  await expect(status).toHaveText('Saved.');
+  await expect(wordings('Ventilated seats')).toHaveText(['Ventilated seats']);
+  await expect(button('Edit Massage seats')).toHaveCount(0);
+
+  await tabTo(settings, button('Remove Panoramic roof'));
+  await settings.keyboard.press('Enter');
+  await expect(status).toHaveText('Removed Panoramic roof.');
+  await expect(button('Edit Ventilated seats')).toBeFocused();
+
+  await settings.reload();
+  await button('Must-haves of BMW X5').click();
+  await expect(wordings('Ventilated seats')).toHaveText(['Ventilated seats']);
+  await expect(list.getByRole('button', { name: /^Remove / })).toHaveCount(1);
+
+  await tabTo(settings, button('Close must-haves'));
+  await settings.keyboard.press('Enter');
+  await expect(region).toBeHidden();
+  await expect(button('Must-haves of BMW X5')).toBeFocused();
+});
+
+test('takes no more than 20 must-haves, and says so', async ({ extension }) => {
+  const settings = await openStored(extension, 19);
+  const { region, form, name, status, button } = parts(settings);
+  await name.fill('Tow bar');
+  await name.press('Enter');
+  await expect(status).toHaveText('Added Tow bar.');
+  await expect(form).toBeHidden();
+  await expect(
+    region.getByText('BMW X5 has 20 must-haves. Remove one to add another.'),
+  ).toBeVisible();
+  await expect(button('Edit Tow bar')).toBeFocused();
+
+  await button('Remove Tow bar').click();
+  await expect(form).toBeVisible();
+});
+
+test('takes no more than 10 wordings, and says why', async ({ extension }) => {
+  const settings = await openStored(extension, 0);
+  const { name, others, list, status, button } = parts(settings);
+  await name.fill('Sunroof');
+  const lines = Array.from({ length: 10 }, (_, n) => `wording ${n}`);
+  await others.fill(lines.join('\n'));
+  await button('Add must-have').click();
+  await expect(status).toHaveText('Not saved.');
+  await expect(others).toBeFocused();
+  await expect(others).toHaveAccessibleDescription(
+    /Enter at most 9 other wordings\. With the name, that makes 10\./,
+  );
+  await expect(list.getByRole('button')).toHaveCount(0);
+
+  await others.fill(lines.slice(1).join('\n'));
+  await button('Add must-have').click();
+  await expect(status).toHaveText('Added Sunroof.');
+});

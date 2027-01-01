@@ -114,10 +114,14 @@ export async function readShortlist() {
 /** The model to store: over what was stored for it and for each of its must-haves. */
 function overStored(model: SavedModel, stored: unknown) {
   const before = fieldsOf(stored);
-  const mustHaves = model.mustHaves.map((mustHave) => ({
-    ...fieldsOf(listOf(before.mustHaves).find((one) => fieldsOf(one).name === mustHave.name)),
-    ...mustHave,
-  }));
+  const old = listOf(before.mustHaves).map(fieldsOf);
+  const sent = (name: unknown) => model.mustHaves.some((mustHave) => mustHave.name === name);
+  const mustHaves = model.mustHaves.map((mustHave, at) => {
+    const same = old.find((one) => one.name === mustHave.name);
+    // Renamed: there are as many as before, and no other keeps the name of the one in this place.
+    const renamed = old.length === model.mustHaves.length && !sent(old[at]?.name);
+    return { ...(same ?? (renamed ? old[at] : {})), ...mustHave };
+  });
   return { ...before, ...model, mustHaves };
 }
 
