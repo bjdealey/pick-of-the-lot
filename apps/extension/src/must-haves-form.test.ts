@@ -99,11 +99,6 @@ function type(field: HTMLInputElement | HTMLTextAreaElement, text: string): void
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-function add(name: string): void {
-  type(nameField(), name);
-  submit().click();
-}
-
 const says = (text: string) => vi.waitFor(() => expect(status()).toBe(text));
 const failed = "Couldn't save. Nothing was changed.";
 const sent = () => sendMessage.mock.calls.map(([message]) => message);
@@ -139,14 +134,20 @@ function modelButton(name: string): HTMLButtonElement {
 }
 
 /** The popup's Setup with these models, and one of them open. */
-async function openInPopup(models: SavedModel[] = [x5], name = 'BMW X5'): Promise<void> {
+async function openInPopup(
+  models: SavedModel[] = [x5],
+  name = 'BMW X5',
+  kept: Record<string, string> = {},
+) {
   stored = { models };
   document.body.innerHTML = bodyOf(popupHtml);
   showScreen(document, 'setup');
-  const view = parsePopupView(undefined);
+  const view = parsePopupView({ setup: { drafts: kept } });
   const keep = keeperOf(view);
-  await setUpPopup(document, { view, keep, drafts: draftsOf(view, keep) });
+  const drafts = draftsOf(view, keep);
+  await setUpPopup(document, { view, keep, drafts });
   modelButton(name).click();
+  return { drafts };
 }
 
 const usualButtons = () => [...byId('usual').querySelectorAll('button')];
@@ -166,6 +167,24 @@ const usualStatus = () => byId('usual-status').textContent;
 const listed = () =>
   [...byId('open-must-haves').querySelectorAll('li')].map((each) => each.textContent);
 const savedNames = () => saved().map(({ name }) => name);
+/** The field for any other must-have, and its button. */
+const ownField = () => byId<HTMLInputElement>('own-name');
+const ownButton = () => byId<HTMLButtonElement>('own-add');
+const ownWhy = () => byId('own-name-why').textContent;
+/** Why no more can be added. */
+const ownFull = () => byId('own-full');
+/** The usual buttons that can be pressed. */
+const enabled = () =>
+  usualButtons()
+    .filter((each) => !each.disabled)
+    .map((each) => each.textContent);
+const usualSays = (text: string) => vi.waitFor(() => expect(usualStatus()).toBe(text));
+
+function addOwn(name: string): void {
+  type(ownField(), name);
+  ownButton().click();
+}
+
 /** Every press that was made has had its turn. */
 const settled = (count: number) =>
   vi.waitFor(() => {
@@ -463,12 +482,12 @@ test.each([
   ['  - ', 'Enter a name with a letter or a number.'],
   ['tow-BAR', 'BMW X5 already has this must-have.'],
 ])('does not add the name %j, and the field says why', async (name, why) => {
-  await open([withMustHaves(towBar)]);
-  add(name);
-  expect(status()).toBe('Not saved.');
-  expect(byId('must-have-name-why').textContent).toBe(why);
-  expect(nameField().getAttribute('aria-invalid')).toBe('true');
-  expect(document.activeElement).toBe(nameField());
+  await openInPopup([withMustHaves(towBar)]);
+  addOwn(name);
+  expect(usualStatus()).toBe('Not saved.');
+  expect(ownWhy()).toBe(why);
+  expect(ownField().getAttribute('aria-invalid')).toBe('true');
+  expect(document.activeElement).toBe(ownField());
   expect(sendMessage).not.toHaveBeenCalled();
 });
 
@@ -591,17 +610,21 @@ test('empties the form when the must-have being edited is removed', async () => 
 const limit = 'BMW X5 has 20 must-haves. Remove one to add another.';
 
 test('takes no 21st must-have, and says so', async () => {
-  await open([withMustHaves(...many(19))]);
-  expect(full().hidden).toBe(true);
-  expect(full().textContent).toBe('');
+  await openInPopup([withMustHaves(...many(19))]);
+  expect(ownFull().hidden).toBe(true);
+  expect(ownFull().textContent).toBe('');
 
-  add('Tow bar');
-  await says('Added Tow bar.');
-  expect(names()).toHaveLength(20);
-  expect(form().hidden).toBe(true);
-  expect(full().hidden).toBe(false);
-  expect(full().textContent).toBe(limit);
-  expect(document.activeElement).toBe(button('Edit Tow bar'));
+  ownField().focus();
+  addOwn('Tow bar');
+  await usualSays('Added Tow bar.');
+  expect(listed()).toHaveLength(20);
+  expect(ownField().disabled).toBe(true);
+  expect(ownButton().disabled).toBe(true);
+  // Not by the buttons either. The pressed one can still be pressed, which removes it.
+  expect(enabled()).toEqual(['Tow bar']);
+  expect(ownFull().hidden).toBe(false);
+  expect(ownFull().textContent).toBe(limit);
+  expect(document.activeElement).toBe(ownFull());
 });
 
 test('still edits a must-have when there are 20, and takes another once one is gone', async () => {
@@ -621,13 +644,15 @@ test('still edits a must-have when there are 20, and takes another once one is g
 });
 
 test.each(failures)('keeps what was typed when the worker %s', async (_, fail) => {
+  const { drafts } = await openInPopup();
   fail();
-  await open();
-  add('Tow bar');
-  await says(failed);
-  expect(nameField().value).toBe('Tow bar');
-  expect(wordingsField().value).toBe('towbar\ntrailer coupling');
-  expect(names()).toEqual([]);
+  ownField().focus();
+  addOwn('Massage seats');
+  await usualSays(failed);
+  expect(ownField().value).toBe('Massage seats');
+  expect(drafts.get('own-name:one')).toBe('Massage seats');
+  expect(listed()).toEqual([]);
+  expect(document.activeElement).toBe(ownField());
 });
 
 test.each(failures)('keeps the must-have when removing and the worker %s', async (_, fail) => {
@@ -639,10 +664,11 @@ test.each(failures)('keeps the must-have when removing and the worker %s', async
 });
 
 test('sends one save for a form that is submitted twice', async () => {
-  await open();
-  add('Tow bar');
-  submit().click();
-  await says('Added Tow bar.');
+  await openInPopup();
+  addOwn('Tow bar');
+  ownButton().click();
+  await usualSays('Added Tow bar.');
+  expect(ownWhy()).toBe('');
   expect(sendMessage).toHaveBeenCalledTimes(1);
   expect(sent()).toEqual([
     {
@@ -655,14 +681,19 @@ test('sends one save for a form that is submitted twice', async () => {
   ]);
 });
 
-test("starts afresh for another model's must-haves", async () => {
-  await open([x5, a4]);
-  type(nameField(), 'Keyless entry');
-  button('Must-haves of Audi A4').click();
-  await vi.waitFor(() => expect(names()).toEqual(['Tow bar']));
-  expect(heading().textContent).toBe('Must-haves of Audi A4');
-  expect(nameField().value).toBe('');
-  expect(wordingsField().value).toBe('');
+test("keeps what is half typed under its model's id, for that model alone", async () => {
+  const { drafts } = await openInPopup([x5, a4]);
+  type(ownField(), 'Night vision');
+  modelButton('Audi A4').click();
+  expect(ownField().value).toBe('');
+  type(ownField(), 'Massage');
+  modelButton('BMW X5').click();
+  expect(ownField().value).toBe('Night vision');
+  expect(drafts.get('own-name:one')).toBe('Night vision');
+  expect(drafts.get('own-name:two')).toBe('Massage');
+
+  type(ownField(), '');
+  expect(drafts.get('own-name:one')).toBeUndefined();
 });
 
 test("closes, and goes back to the model's button", async () => {
@@ -720,4 +751,106 @@ test('says so when the must-haves can not be read', async () => {
   await says("Your must-haves couldn't be read. Reload this page to try again.");
   expect(section().hidden).toBe(false);
   expect(form().hidden).toBe(true);
+});
+
+// The popup's field for any other must-have.
+
+test('takes the name alone, which is the first wording', async () => {
+  await openInPopup([withMustHaves(towBar)]);
+  expect(ownField().labels![0]!.textContent).toBe('Other must-have');
+  ownField().focus();
+  addOwn('  Massage seats ');
+  await usualSays('Added Massage seats.');
+  expect(saved()).toEqual([towBar, massage]);
+  expect(listed()).toEqual(['Tow bar', 'Massage seats']);
+  expect(ownField().value).toBe('');
+  expect(document.activeElement).toBe(ownField());
+});
+
+test('gives a usual name that is typed the wordings that its button gives', async () => {
+  await openInPopup();
+  addOwn('tow bar');
+  expect(pressed()).toEqual(['Tow bar']);
+  await usualSays('Added tow bar.');
+  expect(saved()).toEqual([
+    { name: 'tow bar', wordings: ['tow bar', 'towbar', 'trailer coupling'] },
+  ]);
+});
+
+test('does not add a name that a press is about to add', async () => {
+  await openInPopup();
+  const letGo = holdWrites();
+  usual('Tow bar').click();
+  addOwn('Tow bar');
+  expect(ownWhy()).toBe('BMW X5 already has this must-have.');
+  letGo();
+  await settled(1);
+  expect(savedNames()).toEqual(['Tow bar']);
+});
+
+test('brings back what was half typed, and clears it when it is saved', async () => {
+  const { drafts } = await openInPopup([x5], 'BMW X5', { 'own-name:one': 'Massage se' });
+  expect(ownField().value).toBe('Massage se');
+  addOwn('Massage seats');
+  await usualSays('Added Massage seats.');
+  expect(ownField().value).toBe('');
+  expect(drafts.names()).toEqual([]);
+});
+
+test('keeps what is typed while a must-have is being saved', async () => {
+  const { drafts } = await openInPopup();
+  const letGo = holdWrites();
+  addOwn('Massage seats');
+  type(ownField(), 'Night vision');
+  letGo();
+  await usualSays('Added Massage seats.');
+  expect(ownField().value).toBe('Night vision');
+  expect(drafts.get('own-name:one')).toBe('Night vision');
+});
+
+test('says so under the models when the model is closed before a name can be saved', async () => {
+  const { drafts } = await openInPopup();
+  sendMessage.mockResolvedValue({ ok: false, error: 'storage' });
+  addOwn('Massage seats');
+  modelButton('BMW X5').click();
+  await vi.waitFor(() => expect(byId('models-status').textContent).toBe(failed));
+  expect(drafts.get('own-name:one')).toBe('Massage seats');
+});
+
+test('drops what was half typed for a model that has gone', async () => {
+  const { drafts } = await openInPopup([x5, a4]);
+  type(ownField(), 'Night vision');
+  stored = { models: [a4] };
+  changed();
+  await vi.waitFor(() => expect(drafts.names()).toEqual([]));
+});
+
+test('takes no more by a button or the field with 20 saved, until one is removed', async () => {
+  await openInPopup([withMustHaves(towBar, ...many(19))]);
+  expect(ownField().disabled).toBe(true);
+  expect(ownButton().disabled).toBe(true);
+  expect(enabled()).toEqual(['Tow bar']);
+  expect(ownFull().textContent).toBe(limit);
+  usual('Keyless entry').click();
+  expect(sendMessage).not.toHaveBeenCalled();
+
+  usual('Tow bar').click();
+  expect(ownField().disabled).toBe(false);
+  expect(ownButton().disabled).toBe(false);
+  expect(enabled()).toEqual(starterNames);
+  expect(ownFull().hidden).toBe(true);
+  await settled(1);
+});
+
+test('counts the presses that are not saved yet towards the 20', async () => {
+  await openInPopup([withMustHaves(...many(18))]);
+  const letGo = holdWrites();
+  usual('Tow bar').click();
+  usual('Keyless entry').click();
+  expect(enabled()).toEqual(['Keyless entry', 'Tow bar']);
+  expect(ownField().disabled).toBe(true);
+  usual('Apple CarPlay').click();
+  letGo();
+  await settled(2);
+  expect(savedNames()).toHaveLength(20);
 });

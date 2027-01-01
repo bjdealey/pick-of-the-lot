@@ -64,11 +64,22 @@
           <ul id="models" aria-labelledby="models-heading"></ul>
           <!-- Moved into the open model's row. It waits here, hidden, while no model is open. -->
           <div id="open-model" class="open-model" hidden>
-            <fieldset class="usual">
+            <fieldset class="usual" aria-describedby="own-full">
               <legend>Usual must-haves</legend>
               <!-- A button for each, pressed or not, which the script makes. -->
               <div id="usual" class="buttons"></div>
             </fieldset>
+            <!-- Why no more can be added. Empty while there's room: the buttons and the field are described by it. -->
+            <p id="own-full" tabindex="-1" hidden></p>
+            <!-- Any other must-have, by its name alone. -->
+            <form id="own-form" novalidate aria-label="Add a must-have">
+              <p>
+                <label for="own-name">Other must-have</label>
+                <input id="own-name" autocomplete="off" aria-describedby="own-name-why own-full" />
+              </p>
+              <p class="why" id="own-name-why"></p>
+              <button class="primary" id="own-add">Add must-have</button>
+            </form>
             <p id="usual-status" role="status"></p>
             <div id="open-must-haves"></div>
             <p class="buttons" id="model-actions">
