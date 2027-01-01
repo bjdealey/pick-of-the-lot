@@ -361,6 +361,20 @@ export async function saveCarPage(id: CarId, result: CarPageResult, now: number)
   return nothing;
 }
 
+/**
+ * For the worker. Takes the car off the shortlist, or puts it back. False: no such car is stored, and nothing was
+ * written.
+ */
+export async function setRemoved(id: CarId, removedByUser: boolean, now: number): Promise<boolean> {
+  const found = await chrome.storage.local.get('cars');
+  const cars = { ...fieldsOf(found.cars) };
+  const entry = storedEntry(cars[id], now);
+  if (!parseCar(id, entry)) return false;
+  cars[id] = { ...entry, removedByUser };
+  await writeCars(cars, {}, now);
+  return true;
+}
+
 /** The stored cars that match a saved model, each as it is in storage. */
 function carsOfModels(stored: unknown, models: SavedModel[]): Record<string, unknown> {
   return Object.fromEntries(
