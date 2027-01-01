@@ -472,6 +472,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
 /** The tone of each label that the cards get from what `storeForEveryTone` stores. */
 const toneOfWords: Record<string, 'good' | 'caution' | 'bad'> = {
+  'Score 45 out of 100': 'bad',
+  'Score 55 out of 100': 'bad',
+  'Score 90 out of 100': 'good',
   'Not listed: Tow bar': 'caution',
   'Open to check options': 'caution',
   'Heavy miles': 'bad',
@@ -570,14 +573,17 @@ test('says in words whatever a colour might', async ({ extension, page, sample }
   const words = Object.keys(toneOfWords);
   // The labels of the first card, of the second and of the last: each has words, before which a mark says nothing.
   await expect(items).toHaveText([
+    'Score 45 out of 100',
     'Not listed: Tow bar',
     'Heavy miles',
+    'Score 55 out of 100',
     'Heavy miles',
     'Good price',
     'Open to check options',
+    'Score 90 out of 100',
     'Looks good',
   ]);
-  await expect(strips.locator('li > svg[aria-hidden="true"]')).toHaveCount(6);
+  await expect(strips.locator('li > svg[aria-hidden="true"]')).toHaveCount(9);
   await expect(strips.getByRole('list', { name: 'Pick of the Lot' })).toHaveCount(3);
 
   const light = await stripLooks(strips);
@@ -594,10 +600,11 @@ test('says in words whatever a colour might', async ({ extension, page, sample }
     expect(name).toEqual({ words: 'Pick of the Lot', size: '12px' });
     expect(new Set(fonts)).toEqual(new Set(['Arial, sans-serif']));
   }
-  await readable(strips, ['Pick of the Lot', ...words]);
+  const pieces = words.flatMap((each) => each.split(/ (?=out of)/));
+  await readable(strips, ['Pick of the Lot', ...pieces]);
 
   // Sytner's pages are always light, so the strip is too.
   await page.emulateMedia({ colorScheme: 'dark' });
   expect(await stripLooks(strips)).toEqual(light);
-  await readable(strips, ['Pick of the Lot', ...words]);
+  await readable(strips, ['Pick of the Lot', ...pieces]);
 });

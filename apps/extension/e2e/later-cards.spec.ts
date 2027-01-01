@@ -40,8 +40,12 @@ test('labels cards that appear or change later, without a reload', async ({
   await page.evaluate(() => document.body.setAttribute('data-loaded-once', ''));
 
   const card = (digit: number) => page.locator(`article[data-vehicle-id="${idOf(digit)}"]`);
-  await expect(wordsIn(card(1))).toHaveText(['Heavy miles', 'Open to check options']);
-  await expect(wordsIn(card(4))).toHaveText(['Open to check options']);
+  await expect(wordsIn(card(1))).toHaveText([
+    'Score 45 out of 100',
+    'Heavy miles',
+    'Open to check options',
+  ]);
+  await expect(wordsIn(card(4))).toHaveText(['Score 85 out of 100', 'Open to check options']);
 
   // The browser stops the worker while the user reads the page.
   await extension.restart();
@@ -66,7 +70,11 @@ test('labels cards that appear or change later, without a reload', async ({
       { id: idOf(6), make: 'Audi', model: 'A4' },
     ],
   );
-  await expect(wordsIn(card(5))).toHaveText(['Heavy miles', 'Open to check options']);
+  await expect(wordsIn(card(5))).toHaveText([
+    'Score 45 out of 100',
+    'Heavy miles',
+    'Open to check options',
+  ]);
   await expect(labelsIn(card(6))).toHaveCount(0);
 
   // A changed filter: the site keeps the first card's elements, and shows another car in them.
@@ -74,7 +82,7 @@ test('labels cards that appear or change later, without a reload', async ({
     element.setAttribute('data-vehicle-id', id);
     element.querySelector('li:last-of-type')!.firstChild!.textContent = '2,000 miles';
   }, idOf(7));
-  await expect(wordsIn(card(7))).toHaveText(['Open to check options']);
+  await expect(wordsIn(card(7))).toHaveText(['Score 85 out of 100', 'Open to check options']);
   await expect(labelsIn(card(7))).toHaveCount(1);
 
   // And the last card shows a model that isn't followed.

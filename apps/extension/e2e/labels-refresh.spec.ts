@@ -7,6 +7,8 @@ const idOf = (digit: number) => '11111111-1111-4111-8111-111111111111'.replaceAl
 const car = new URL(`vehicle-details/${idOf(1)}`, address).href;
 
 type Page = Awaited<ReturnType<Extension['open']>>;
+/** A score that depends on the day that the flow runs. */
+const someScore = /^Score \d+ out of 100$/;
 /** The note on a car page, or the line on a page of cards. */
 const noteIn = (page: Page) => page.getByRole('region', { name: 'Pick of the Lot' });
 
@@ -38,13 +40,13 @@ test('changes the labels in an open tab after a change in Settings or in another
     element.querySelector('p')!.textContent = `3.0 xDrive 5dr Auto, ${year}`;
     element.querySelector('li')!.textContent = '60,000 miles';
   }, new Date().getUTCFullYear() - 3);
-  await expect(wordsIn(1)).toHaveText(['Heavy miles']);
-  await expect(wordsIn(4)).toHaveText(['Heavy miles']);
+  await expect(wordsIn(1)).toHaveText(['Score 50 out of 100', 'Heavy miles']);
+  await expect(wordsIn(4)).toHaveText([someScore, 'Heavy miles']);
 
   // A mileage number.
   await settings.getByLabel('Heavy miles a year').fill('40000');
   await settings.getByRole('button', { name: 'Save' }).click();
-  await expect(wordsIn(4)).toHaveText(['High miles']);
+  await expect(wordsIn(4)).toHaveText([someScore, 'High miles']);
 
   // A must-have.
   await settings.getByRole('button', { name: 'Must-haves of BMW X5' }).click();
@@ -53,8 +55,8 @@ test('changes the labels in an open tab after a change in Settings or in another
   await name.fill('Panoramic roof');
   await name.press('Enter');
   await expect(mustHaves.getByRole('status')).toHaveText('Added Panoramic roof.');
-  await expect(wordsIn(1)).toHaveText(['Heavy miles', 'Open to check options']);
-  await expect(wordsIn(4)).toHaveText(['High miles', 'Open to check options']);
+  await expect(wordsIn(1)).toHaveText([someScore, 'Heavy miles', 'Open to check options']);
+  await expect(wordsIn(4)).toHaveText([someScore, 'High miles', 'Open to check options']);
 
   // A car that is read in a second tab. "Open to check options" no longer holds for it.
   const second = await context.newPage();
@@ -62,9 +64,10 @@ test('changes the labels in an open tab after a change in Settings or in another
   await expect(second.getByRole('region', { name: 'Pick of the Lot' })).toContainText(
     'Missing: Panoramic roof.',
   );
-  // Its page says far fewer miles than its card in the first tab, which doesn't put its own figure back.
+  // Its page says far fewer miles than its card in the first tab, which doesn't put its own figure back. It now
+  // lacks a must-have, so its score goes.
   await expect(wordsIn(1)).toHaveText(['Missing: Panoramic roof']);
-  await expect(wordsIn(4)).toHaveText(['High miles', 'Open to check options']);
+  await expect(wordsIn(4)).toHaveText([someScore, 'High miles', 'Open to check options']);
 
   // Without the model, no label holds.
   await settings.getByRole('button', { name: 'Remove BMW X5' }).click();
@@ -149,7 +152,7 @@ test('says on the page that it could not check when the worker does not answer, 
   await page
     .locator(`article[data-vehicle-id="${idOf(4)}"]`)
     .evaluate((element) => element.setAttribute('data-vehicle-price', '57000'));
-  await expect(page.getByRole('list', { name: 'Pick of the Lot' })).toHaveCount(1);
+  await expect(page.getByRole('list', { name: 'Pick of the Lot' })).toHaveCount(2);
   await expect(noteIn(page)).toHaveCount(0);
 
   await answerNothing();
@@ -174,7 +177,7 @@ test('stops without a word when the extension is updated with the page open', as
   await sample(search, 'search');
   await page.goto(search);
   const labels = page.getByRole('list', { name: 'Pick of the Lot' });
-  await expect(labels).toHaveCount(1);
+  await expect(labels).toHaveCount(2);
 
   // As an update does: the content script in the open page is cut off from the extension.
   await extension.context
