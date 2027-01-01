@@ -18,13 +18,14 @@ import {
 } from '@pick-of-the-lot/shared';
 import { giveTone } from './looks.ts';
 import { find, maker, send } from './page.ts';
-import { orders, type OpenedPopup } from './popup-view.ts';
+import { mostTicked, orders, type OpenedPopup } from './popup-view.ts';
 import { readShortlist } from './stored.ts';
 
 // The popup's Shortlist: a row for each car of the saved models, in the chosen order, of all models or of one.
 // Each opens for the full reasons, and to remove its car. The cars that lack a must-have are apart, behind a
-// button with their count, and so are those that the user removed, each with a button to put it back. It says
-// what to do while there's nothing to show, and since when something went wrong.
+// button with their count, and so are those that the user removed, each with a button to put it back. Up to
+// three of those not removed can be ticked to be compared, and a bar says how many are. It says what to do
+// while there's nothing to show, and since when something went wrong.
 
 /** A car page's address is this and its id, which the reading of storage has checked. */
 const carPages = 'https://www.sytner.co.uk/vehicle-details/';
@@ -81,12 +82,12 @@ function tell(paragraph: HTMLElement, text: string): void {
   paragraph.hidden = text === '';
 }
 
-/** The part of a row that is its button for this. */
-const buttonFor = (action: string) => `button[data-action="${action}"]`;
+/** The part of a row that is its button or its box for this. */
+const controlFor = (action: string) => `[data-action="${action}"]`;
 
 /**
- * Fills the popup's Shortlist in from what is stored, and keeps it so. The order, the model, which rows are open
- * and whether the hidden and the removed cars are shown are kept too.
+ * Fills the popup's Shortlist in from what is stored, and keeps it so. The order, the model, which rows are open,
+ * which cars are ticked and whether the hidden and the removed cars are shown are kept too.
  */
 export async function setUp(page: Document, { view, keep }: OpenedPopup): Promise<void> {
   const heading = find<HTMLElement>(page, '#shortlist-heading');
@@ -105,6 +106,9 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
   const removal = find(page, '#removal');
   const orderChoice = find<HTMLSelectElement>(page, '#order');
   const modelChoice = find<HTMLSelectElement>(page, '#shortlist-model');
+  const bar = find<HTMLElement>(page, '#compare-bar');
+  const tickedCount = find(page, '#ticked');
+  const clearTicks = find<HTMLButtonElement>(page, '#clear-ticks');
 
   /** The number of the newest read. An older one that ends after it is out of date. */
   let latest = 0;
@@ -112,6 +116,8 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
   let busy = false;
   /** The cars whose rows are open. */
   const open = new Set(view.openCars);
+  /** The cars that are ticked to be compared. */
+  const ticked = new Set(view.ticked);
   let { order, modelId, showHidden, showRemoved } = view;
   /** What the rows were made from at the last read, best first. */
   let ranked: Ranked[] = [];
@@ -201,19 +207,83 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
   }
 
   /**
-   * Puts the row's buttons at the end of its article, and what one of them opens after them while the car is open.
-   * A removed car has its way back on its row, so that it doesn't have to be opened for it.
+   * Sets each tick box, and says in the bar how many cars are ticked. With as many as can be, the other boxes
+   * can't be ticked, and each is described by the bar, which says why.
+   */
+  function showTicks(): void {
+    const full = ticked.size >= mostTicked;
+    const boxes = page.querySelectorAll<HTMLInputElement>('.rows input[data-action="compare"]');
+    for (const box of boxes) {
+      box.checked = ticked.has(box.value);
+      box.disabled = full && !box.checked;
+      if (box.disabled) box.setAttribute('aria-describedby', tickedCount.id);
+      else box.removeAttribute('aria-describedby');
+    }
+
+    // Before the cars are read, a kept tick may be for one that has gone.
+    const count = read ? ticked.size : 0;
+    const counted = `${count} ${count === 1 ? 'car' : 'cars'} ticked`;
+    const words = count === 0 ? '' : full ? `${counted}. Three cars at most` : counted;
+    const height = bar.offsetHeight;
+    // Left alone when it says the same, so that a screen reader doesn't read it out again.
+    if (tickedCount.textContent !== words) tickedCount.textContent = words;
+    clearTicks.hidden = count === 0;
+    // The bar takes its room from the list, whose end may have had the focus.
+    if (bar.offsetHeight > height) keepInSight();
+  }
+
+  /** Scrolls the row that has the focus into sight, and in it what has the focus. */
+  function keepInSight(): void {
+    const active = page.activeElement;
+    const item = active?.closest('.rows > li');
+    if (!active || !item) return;
+    item.scrollIntoView({ block: 'nearest' });
+    active.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** The box that ticks a car to be compared, with its word. */
+  function tickOf(car: Car): HTMLLabelElement {
+    const input = element('input');
+    input.type = 'checkbox';
+    input.value = car.id;
+    input.dataset.action = 'compare';
+    input.setAttribute('aria-label', `Compare ${nameOf(car)}`);
+    input.addEventListener('change', () => {
+      if (input.checked) ticked.add(car.id);
+      else ticked.delete(car.id);
+      keep({ ticked: [...ticked] });
+      showTicks();
+    });
+    const label = part('label', 'tick');
+    label.append(input, 'Compare');
+    return label;
+  }
+
+  /** A car that is removed, gone or deleted loses its tick. */
+  function leaveOutTicks(): void {
+    const here = new Set(ranked.flatMap(({ car }) => (car.removedByUser ? [] : [car.id])));
+    const lost = [...ticked].filter((id) => !here.has(id));
+    if (lost.length === 0) return;
+    for (const id of lost) ticked.delete(id);
+    keep({ ticked: [...ticked] });
+  }
+
+  /**
+   * Puts the row's buttons in its article, with its tick box, and what one of them opens after them while the car
+   * is open. A removed car can't be compared: it has its way back on its row, so that it doesn't have to be
+   * opened for it.
    */
   function addDetails(article: HTMLElement, ranked: Ranked): void {
     const { id } = ranked.car;
     const button = action('details', 'Details', `Details of ${nameOf(ranked.car)}`);
     button.className = 'details-button';
-    article.append(button);
+    const buttons = box('row-buttons', button);
+    article.append(buttons);
     if (ranked.car.removedByUser) {
       const putBack = action('put-back', 'Put back', `Put back ${nameOf(ranked.car)}`);
       putBack.className = 'put-back-button';
-      article.append(putBack);
-    }
+      buttons.append(putBack);
+    } else buttons.append(tickOf(ranked.car));
 
     let details: HTMLDivElement | undefined;
     function showOrNot(): void {
@@ -305,10 +375,11 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
   }
 
   function showCars(): void {
-    // The rows are made again, so the focus goes back to the same car, and to its link or the same button.
+    // The rows are made again, so the focus goes back to the same car, and to its link, button or box.
     const active = page.activeElement;
     const focused = active?.closest<HTMLElement>('.rows > li')?.dataset.id;
-    const pressed = active?.matches('button') ? active.getAttribute('data-action') : null;
+    const pressed = active?.getAttribute('data-action');
+    if (read) leaveOutTicks();
     const chosen =
       modelId === null
         ? ranked
@@ -331,9 +402,11 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
     start.hidden = !read || models.length > 0;
     // Hidden cars are cars all the same: their button says where they are.
     noCars.hidden = !read || models.length === 0 || kept.length > 0;
-    if (focused) focusCar(focused, pressed ? buttonFor(pressed) : 'a');
+    // Before the focus goes back: a box that can't be used can't have it.
+    showTicks();
+    if (focused) focusCar(focused, pressed ? controlFor(pressed) : 'a');
     else if (
-      active?.matches('#show-hidden, #show-removed, #add-first-model, #no-cars a') &&
+      active?.matches('#show-hidden, #show-removed, #add-first-model, #no-cars a, #clear-ticks') &&
       active.closest('[hidden]')
     ) {
       heading.focus();
@@ -367,9 +440,9 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
       ? `Removed ${nameOf(car)} from the shortlist.`
       : `Put back ${nameOf(car)}.`;
     if (near && rowOf(near)?.parentElement === from) {
-      focusCar(near, buttonFor(removed ? 'details' : 'put-back'));
+      focusCar(near, controlFor(removed ? 'details' : 'put-back'));
     } else if (removed) removedButton.focus();
-    else focusCar(car.id, buttonFor('details'));
+    else focusCar(car.id, controlFor('details'));
   }
 
   /** The saved models to choose from, with the chosen one. One that has gone is no longer chosen. */
@@ -477,6 +550,14 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
   for (const each of [list, hiddenList, removedList]) {
     each.addEventListener('click', (event) => void move(event));
   }
+  clearTicks.addEventListener('click', () => {
+    // The button goes with the ticks, so the focus goes to the first car in sight that had one.
+    const first = page.querySelector<HTMLInputElement>('.rows:not([hidden]) input:checked');
+    ticked.clear();
+    keep({ ticked: [] });
+    showTicks();
+    (first ?? heading).focus();
+  });
 
   // Such as a car that is seen while browsing, or a number that is saved in Setup.
   chrome.storage.onChanged.addListener((changes, area) => {

@@ -381,6 +381,47 @@ test('scrolls nothing sideways from 380 wide, also with long names without a spa
   }
 });
 
+// A row that is out of sight isn't drawn until it comes near, and nothing of a row is then painted outside it.
+test('puts off drawing rows that are out of sight, and cuts off no focus ring', async ({
+  extension,
+}) => {
+  const page = await openShortlist(extension);
+  await saveCars(extension, cars());
+  await page.getByRole('button', { name: 'Details of BMW X5 ESTATE Car 1' }).click();
+  for (const width of [760, 380]) {
+    await page.setViewportSize({ width, height: 560 });
+    const drawn = await rows(page)
+      .getByRole('article')
+      .evaluateAll((articles) =>
+        articles.map((article) => {
+          const edges = article.getBoundingClientRect();
+          // How far past its edges the article still paints.
+          const past = parseFloat(getComputedStyle(article).overflowClipMargin) || 0;
+          const controls = [...article.querySelectorAll('a, button, input')].map((control) => {
+            const box = control.getBoundingClientRect();
+            return (
+              past +
+              Math.min(
+                box.left - edges.left,
+                box.top - edges.top,
+                edges.right - box.right,
+                edges.bottom - box.bottom,
+              )
+            );
+          });
+          return {
+            when: getComputedStyle(article).contentVisibility,
+            // A ring is 2 wide, and 2 away from its control.
+            ringFits: controls.every((room) => room >= 4),
+          };
+        }),
+      );
+    expect(drawn, `at ${width}`).toEqual(
+      Array.from({ length: 3 }, () => ({ when: 'auto', ringFits: true })),
+    );
+  }
+});
+
 test('shows the first row within 1 second of opening with 1,000 stored cars', async ({
   extension,
 }) => {

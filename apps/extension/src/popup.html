@@ -235,6 +235,12 @@
         </form>
       </section>
     </main>
+    <!-- How many cars of the shortlist are ticked to be compared. Empty with none. It is under main, which
+         gives it its room, so that it covers nothing. -->
+    <div id="compare-bar">
+      <p id="ticked" role="status"></p>
+      <button type="button" id="clear-ticks" hidden>Clear</button>
+    </div>
     <script type="module" src="./popup.ts"></script>
   </body>
 </html>

@@ -302,11 +302,16 @@ main {
 /* A car's row: the score, the name, the price, the mileage and the must-haves, each in its column. */
 .rows article {
   display: grid;
-  grid-template-columns: 80px minmax(0, 3fr) repeat(3, minmax(0, 2fr));
+  grid-template-columns: 96px minmax(0, 3fr) repeat(3, minmax(0, 2fr));
   align-items: start;
   justify-items: start;
   gap: var(--step) calc(2 * var(--step));
   padding: calc(3 * var(--step)) 0;
+  /* A row out of sight isn't laid out or painted until it comes near, so that a long list is there at once.
+     Nothing is then painted outside the article, but for a focus ring's room around it. */
+  content-visibility: auto;
+  contain-intrinsic-height: auto 112px;
+  overflow-clip-margin: var(--step);
 }
 
 .rows p {
@@ -332,16 +337,28 @@ main {
   font-weight: 700;
 }
 
-/* Opens the row, and stays under the score. What it opens is beside it, or under the notes. */
-.details-button {
+/* Details, which opens the row, and the tick box or a removed car's way back. They stay under the score,
+   over two lines of the grid, so that what is opened is beside them, or close under the notes. */
+.row-buttons {
+  display: flex;
   grid-column: 1;
-  grid-row: 2;
+  grid-row: 2 / span 2;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--step);
 }
 
-/* A removed car's way back, under that. */
-.put-back-button {
-  grid-column: 1;
-  grid-row: 3;
+/* The box and its word, both of which tick it. */
+.tick {
+  display: flex;
+  align-items: center;
+  gap: var(--step);
+  cursor: pointer;
+}
+
+.tick:has(:disabled) {
+  cursor: default;
+  opacity: 0.6;
 }
 
 /* Narrow enough for the score's column. */
@@ -409,12 +426,46 @@ main {
     flex-direction: column;
   }
 
-  .details-button,
-  .put-back-button,
+  .row-buttons,
   .details {
     grid-column: auto;
     grid-row: auto;
   }
+
+  /* Side by side, since there's little height. */
+  .row-buttons {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: var(--step) calc(4 * var(--step));
+  }
+}
+
+/* ----- The ticked cars ----- */
+
+/* Under what scrolls, which gives it its room, so that it covers nothing. With none ticked it takes none. */
+#compare-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(2 * var(--step));
+}
+
+#compare-bar:has(#ticked:not(:empty)) {
+  padding: calc(2 * var(--step)) calc(4 * var(--step));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+#ticked {
+  margin: 0;
+  font-weight: 700;
+}
+
+/* It belongs to the shortlist alone. */
+body:has(#shortlist[hidden]) #compare-bar {
+  display: none;
 }
 
 /* ----- Tones ----- */
