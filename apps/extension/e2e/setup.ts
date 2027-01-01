@@ -4,10 +4,22 @@ import { expect, type Extension } from './factory/extension.ts';
 
 type Page = Awaited<ReturnType<Extension['open']>>;
 
+/**
+ * Resizes the page, and waits until the page has the new size. It can get there after `setViewportSize` returns,
+ * and what is measured or scrolled before then goes by the old size.
+ */
+export async function resize(page: Page, size: { width: number; height: number }): Promise<void> {
+  await page.setViewportSize(size);
+  await page.waitForFunction(
+    ({ width, height }) => innerWidth === width && innerHeight === height,
+    size,
+  );
+}
+
 /** Opens the popup in a tab, at its size, and goes to this screen. */
 export async function openPopup(extension: Extension, screen: 'Shortlist' | 'Setup') {
   const popup = await extension.open('popup.html');
-  await popup.setViewportSize({ width: 760, height: 560 });
+  await resize(popup, { width: 760, height: 560 });
   await popup.getByRole('button', { name: screen, exact: true }).click();
   return popup;
 }

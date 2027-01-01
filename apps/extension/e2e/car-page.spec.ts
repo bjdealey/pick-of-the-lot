@@ -1,5 +1,5 @@
 import { expect, test, type Extension } from './factory/extension.ts';
-import { follow, mustHavesOf, openPopup } from './setup.ts';
+import { follow, mustHavesOf, openPopup, resize } from './setup.ts';
 import { address } from './site.ts';
 
 type Page = Awaited<ReturnType<Extension['open']>>;
@@ -105,7 +105,7 @@ test('notes what was read on the page of a car of a saved model, and stores it @
   await expect(noteIn(page)).toHaveCount(0);
 
   // With the mouse, at the size that 200% zoom leaves of a small laptop's window.
-  await page.setViewportSize({ width: 640, height: 360 });
+  await resize(page, { width: 640, height: 360 });
   await page.reload();
   await expect(noteIn(page)).toContainText('16 options read.');
   expect(await coversControls(page)).toBe(false);

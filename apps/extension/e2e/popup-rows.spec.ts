@@ -1,5 +1,6 @@
 import { expect, test, type Extension } from './factory/extension.ts';
 import { address } from './site.ts';
+import { resize } from './setup.ts';
 
 // The popup's Shortlist: a row for each car, from what browsing has stored.
 
@@ -244,7 +245,7 @@ test('lines the same kind of fact up in every row, with each verdict in words', 
   extension,
 }) => {
   const page = await openShortlist(extension);
-  await page.setViewportSize({ width: 760, height: 560 });
+  await resize(page, { width: 760, height: 560 });
   await saveCars(extension, unlikeCars());
   await showHidden(page);
   await expect(page.locator('#shortlist').getByRole('article')).toHaveCount(5);
@@ -303,7 +304,7 @@ test('stacks the facts of a row from 300 to 700 wide, and not outside that', asy
   await expect(page.locator('#shortlist').getByRole('article')).toHaveCount(5);
 
   for (const width of [700, 500, 380, 300]) {
-    await page.setViewportSize({ width, height: 560 });
+    await resize(page, { width, height: 560 });
     for (const row of await places(page)) {
       expect(new Set(stacked.map((fact) => row[fact].left)), `at ${width}`).toEqual(new Set([0]));
       const tops = stacked.map((fact) => row[fact].top);
@@ -324,7 +325,7 @@ test('stacks the facts of a row from 300 to 700 wide, and not outside that', asy
 
   // A popup that is just opening can be under 300 for a moment.
   for (const width of [701, 299]) {
-    await page.setViewportSize({ width, height: 560 });
+    await resize(page, { width, height: 560 });
     for (const row of await places(page)) {
       expect(new Set(columns.map((fact) => row[fact].top)).size, `at ${width}`).toBe(1);
       expect(new Set(columns.map((fact) => row[fact].left)).size, `at ${width}`).toBe(
@@ -364,7 +365,7 @@ test('scrolls nothing sideways from 380 wide, also with long names without a spa
   await expect(hidden.getByRole('list', { name: 'Must-haves' })).toBeVisible();
 
   for (const width of [380, 500, 700, 701, 760, 1200]) {
-    await page.setViewportSize({ width, height: 560 });
+    await resize(page, { width, height: 560 });
     const sideways = await page.evaluate(() => {
       const beyond = (element: Element) => element.scrollWidth - element.clientWidth;
       const right = [...document.querySelectorAll('body *:not([hidden] *)')].map(
@@ -389,7 +390,7 @@ test('puts off drawing rows that are out of sight, and cuts off no focus ring', 
   await saveCars(extension, cars());
   await page.getByRole('button', { name: 'Details of BMW X5 ESTATE Car 1' }).click();
   for (const width of [760, 380]) {
-    await page.setViewportSize({ width, height: 560 });
+    await resize(page, { width, height: 560 });
     const drawn = await rows(page)
       .getByRole('article')
       .evaluateAll((articles) =>
@@ -526,7 +527,7 @@ test('opens rows for the full reasons, and brings them back when the popup opens
 
   // Nothing of an open row is past the side of the popup, wide or stacked.
   for (const width of [760, 380]) {
-    await page.setViewportSize({ width, height: 560 });
+    await resize(page, { width, height: 560 });
     const sideways = await page
       .locator('main')
       .evaluate((main) => main.scrollWidth - main.clientWidth);

@@ -1,5 +1,6 @@
 import { expect, test, type Extension } from './factory/extension.ts';
 import { address } from './site.ts';
+import { resize } from './setup.ts';
 
 // The spec's line on accessibility, for the popup's Shortlist, comparison and Setup, and for the labels and the
 // note: the keyboard, names, a focus that shows, 200% zoom, 4.5:1 contrast for text and 3:1 for the edges of
@@ -644,7 +645,7 @@ for (const [screen, walk] of walks) {
     extension,
   }) => {
     const popup = await extension.open('popup.html');
-    await popup.setViewportSize(zoomed);
+    await resize(popup, zoomed);
     let states = 0;
     await walk(popup, long, async () => {
       states += 1;
@@ -680,7 +681,7 @@ async function saidBesideFocus(popup: Page, said: Locator, pressed: Locator): Pr
 
 test('keeps what was pressed in sight when a save fails at 200% zoom', async ({ extension }) => {
   const popup = await extension.open('popup.html');
-  await popup.setViewportSize(zoomed);
+  await resize(popup, zoomed);
   const button = (name: string) => popup.getByRole('button', { name, exact: true });
 
   // The first of a long list of cars: the message's own place is far below it.
@@ -876,7 +877,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       extension,
     }) => {
       const popup = await extension.open('popup.html');
-      await popup.setViewportSize(full);
+      await resize(popup, full);
       await popup.emulateMedia({ colorScheme });
       // The scheme that was asked for is the one that is measured.
       const screenHeading = popup.getByRole('heading', { level: 2 }).filter({ visible: true });
@@ -1146,7 +1147,7 @@ const colourAlone = (page: Page) =>
 
 test('says in words whatever a colour might', async ({ extension, page, sample }) => {
   const popup = await extension.open('popup.html');
-  await popup.setViewportSize(full);
+  await resize(popup, full);
 
   const saysIt: Look = async () => {
     expect(await colourAlone(popup)).toEqual([]);

@@ -1,5 +1,5 @@
 import { expect, test, type Extension } from './factory/extension.ts';
-import { follow, savedModels } from './setup.ts';
+import { follow, savedModels, resize } from './setup.ts';
 import { address } from './site.ts';
 
 type Page = Awaited<ReturnType<Extension['open']>>;
@@ -86,7 +86,7 @@ test('asks for a reload after a move from a search to a car page @smoke', async 
   await expect(noteIn(page).getByRole('status')).toHaveText(askFor);
 
   // By keyboard, at the size that 200% zoom leaves of a small laptop's window.
-  await page.setViewportSize({ width: 640, height: 360 });
+  await resize(page, { width: 640, height: 360 });
   await page.bringToFront();
   await page.keyboard.press('Tab');
   await expect(reloadIn(page)).toBeFocused();

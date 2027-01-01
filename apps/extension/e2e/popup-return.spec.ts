@@ -1,4 +1,5 @@
 import { expect, test, type Extension } from './factory/extension.ts';
+import { resize } from './setup.ts';
 
 // Closing the popup in the middle of anything and opening it again shows the same place.
 
@@ -61,7 +62,7 @@ const kept = (extension: Extension) =>
 /** Opens the popup's page in a tab, at the popup's size. */
 async function open(extension: Extension): Promise<Page> {
   const popup = await extension.open('popup.html');
-  await popup.setViewportSize({ width: 760, height: 560 });
+  await resize(popup, { width: 760, height: 560 });
   return popup;
 }
 

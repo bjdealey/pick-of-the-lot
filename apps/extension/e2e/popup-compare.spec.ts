@@ -1,4 +1,5 @@
 import { expect, test, type Extension } from './factory/extension.ts';
+import { resize } from './setup.ts';
 
 type Page = Awaited<ReturnType<Extension['open']>>;
 
@@ -145,7 +146,7 @@ for (const size of [
   test(`has a bar that covers no row with the focus, ${size.width} wide`, async ({ extension }) => {
     const cars = Array.from({ length: 12 }, (_, i) => car(i + 1));
     const popup = await openWith(extension, ...cars);
-    await popup.setViewportSize(size);
+    await resize(popup, size);
 
     await putAtTheEnd(popup, 8);
     await popup.keyboard.press('Space');
@@ -224,7 +225,7 @@ test('compares the ticked cars side by side, and goes back @smoke', async ({
   await sample(carPage(3), 'plain');
   const cars = Array.from({ length: 12 }, (_, i) => car(i + 1));
   let popup = await openWith(extension, ...cars);
-  await popup.setViewportSize({ width: 760, height: 560 });
+  await resize(popup, { width: 760, height: 560 });
 
   await box(popup, 3).check();
   await expect(compareButton(popup)).toBeDisabled();
@@ -258,7 +259,7 @@ test('compares the ticked cars side by side, and goes back @smoke', async ({
   await compareButton(popup).click();
   await popup.close();
   popup = await extension.open('popup.html');
-  await popup.setViewportSize({ width: 760, height: 560 });
+  await resize(popup, { width: 760, height: 560 });
   await expect(table(popup).getByRole('columnheader')).toHaveCount(2);
   await popup.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(popup.getByRole('article')).toHaveCount(12);
@@ -300,7 +301,7 @@ test('fits three cars with long names at 380 pixels wide', async ({ extension })
     models: [{ id: 'long', ...names, mustHaves: [{ name: mustHave, wordings: [mustHave] }] }],
     cars: carsOf(...cars),
   });
-  await popup.setViewportSize({ width: 380, height: 300 });
+  await resize(popup, { width: 380, height: 300 });
   for (const n of [1, 2, 3]) {
     await popup
       .getByRole('checkbox')
