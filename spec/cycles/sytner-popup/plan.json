@@ -1,0 +1,837 @@
+{
+  "issues": [
+    {
+      "key": "verdicts",
+      "title": "Put a judgement into verdicts with a tone",
+      "goal": "Shared code gives the score, price, mileage and must-have verdicts of a judgement, each in words and with a tone, for the popup, the note and the labels.",
+      "acceptance": [
+        "verdictsFor() gives the words and the tone of every row of the \"Verdicts\" table, with tests at a diff of -5% and +5%, each mileage band, and one or several must-haves missing, not listed or listed",
+        "A score is rounded before its tone is chosen: tests cover 79.5, 80, 59.5 and 59.4. A car that lacks a must-have has a null score",
+        "Label has the kind score, labelText() says \"Score 92\" for it, and toneOf() gives each label the tone that S5 names. labelsFor() still gives what it gave, so no screen changes yet",
+        "No test of the judging in packages/shared changes its numbers"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/labels.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/types.ts",
+        "packages/shared/src/labels.ts",
+        "packages/shared/src/labels.test.ts"
+      ],
+      "spec": "spec/SPEC.md#verdicts",
+      "dependsOn": [],
+      "risk": "low",
+      "riskReason": "pure logic with its own tests",
+      "areas": ["shared"]
+    },
+    {
+      "key": "order-cars",
+      "title": "Put ranked cars in the order asked for",
+      "goal": "inOrder() sorts ranked cars by score, price, mileage, age or when they were last seen, for the shortlist.",
+      "acceptance": [
+        "Each of best, price, mileage, newest and last-seen has a test, and the list that is given is left as it was",
+        "A car without the fact goes last, and equal cars keep the order of best",
+        "For newest, the date of first registration is used, or else the middle of the car's year"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/order.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/order.ts",
+        "packages/shared/src/order.test.ts",
+        "packages/shared/src/index.ts"
+      ],
+      "spec": "spec/SPEC.md#s6-see-the-shortlist",
+      "dependsOn": [],
+      "risk": "low",
+      "riskReason": "pure logic with its own tests",
+      "areas": ["shared"]
+    },
+    {
+      "key": "popup-shell",
+      "title": "Open a popup with a header, Shortlist and Setup",
+      "goal": "popup.html is built beside the two old pages: a header in Sytner's style whose two buttons switch between the screens, at the size of a browser popup. The manifest is left as it is.",
+      "acceptance": [
+        "The header has the product's name and the buttons Shortlist and Setup, which say which is open. Pressing one shows its screen and moves the focus to its heading. Each screen holds only its heading until the next issues fill it",
+        "popup.css has every colour of \"How it looks\" as a custom property, in light and dark, with the type, shapes, buttons, fields and focus ring, and no movement when reduced motion is asked for. It loads no font or picture",
+        "The page asks for 760 by 560 in fixed pixels, and only the part under the header scrolls, also in less height. In a tab it is 760 wide, centred and as high as the window",
+        "A flow points the button at popup.html with chrome.action.setPopup() in the worker, opens the real popup with chrome.action.openPopup(), and finds it 760 pixels wide",
+        "popup.html and popup.css have a part of their own for each of the shortlist, the comparison and Setup, so that later issues change different lines"
+      ],
+      "verify": "pnpm build && pnpm e2e -- popup.spec",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.ts",
+        "apps/extension/src/popup-screens.ts",
+        "apps/extension/src/popup.css",
+        "apps/extension/e2e/popup.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#the-popup",
+      "dependsOn": [],
+      "risk": "medium",
+      "riskReason": "new page and module that every later screen builds on",
+      "areas": ["extension"]
+    },
+    {
+      "key": "label-look",
+      "title": "Give each label the look of its tone",
+      "goal": "The strip on Sytner's cards has the product's name in small, and each label shows in colour, with a mark, what its words say.",
+      "acceptance": [
+        "looks.ts has the light colours and shapes of \"How it looks\", and makes a label of a given tone with its mark: an inline SVG, hidden from a screen reader, and none for neutral",
+        "The strip starts with the product's name at 12 pixels. Its text is Arial, else any sans-serif, and never asks for Inter. It loads nothing from an address",
+        "Each label has the fill and ink of its toneOf(), and the strip looks the same when the browser is in dark",
+        "accessibility.spec.ts no longer asserts that all labels look alike: it checks that labels of one tone do, that other tones differ, that each has words, and 4.5:1 contrast. It ends with no fewer tests or expects"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/looks.test.ts apps/extension/src/card-labels.test.ts && pnpm build && pnpm e2e -- accessibility",
+      "likelyFiles": [
+        "apps/extension/src/looks.ts",
+        "apps/extension/src/looks.test.ts",
+        "apps/extension/src/card-labels.ts",
+        "apps/extension/src/card-labels.test.ts",
+        "apps/extension/e2e/accessibility.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#how-it-looks",
+      "dependsOn": ["verdicts"],
+      "risk": "medium",
+      "riskReason": "changes what is added to another party's page",
+      "areas": ["extension"]
+    },
+    {
+      "key": "popup-view",
+      "title": "Open the popup again where the user left it",
+      "goal": "The popup keeps its place under popupView in chrome.storage.session at each change, and starts from it. Later issues keep their own part in it.",
+      "acceptance": [
+        "The parser takes anything, field by field, with the defaults in spec/interfaces.md, and holds to three ticked cars, 50 drafts and 2,000 characters in each. Tests cover broken, missing and extra fields",
+        "The view is read once, before anything is shown, and written whole at each change without waiting. Only the popup writes it, and only in session storage",
+        "The popup opens on the screen that was open. With no saved model and nothing to restore it opens on Setup, else on the shortlist. The focus goes to the header. A flow closes and opens it",
+        "When the view can't be kept or read, the popup works and starts at its usual place",
+        "open-shortlist.test.ts is changed in place to test what the popup opens on, as the spec drops the tab that it tested. It ends with no fewer tests or expects, and toolbar.spec.ts still covers the old tab until it goes"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/popup-view.test.ts apps/extension/src/open-shortlist.test.ts && pnpm build && pnpm e2e -- popup.spec",
+      "likelyFiles": [
+        "apps/extension/src/popup-view.ts",
+        "apps/extension/src/popup-view.test.ts",
+        "apps/extension/src/popup-screens.ts",
+        "apps/extension/src/open-shortlist.test.ts",
+        "apps/extension/e2e/popup.spec.ts"
+      ],
+      "spec": "spec/interfaces.md#popupview-in-chromestoragesession",
+      "dependsOn": ["popup-shell"],
+      "risk": "medium",
+      "riskReason": "state that every screen of the popup shares",
+      "areas": ["extension"]
+    },
+    {
+      "key": "label-score",
+      "title": "Show the score first in each card's strip",
+      "goal": "Each card of a saved model starts with its score, so that the user sees how good a car is without opening it.",
+      "acceptance": [
+        "labelsFor() gives the score first, rounded, unless the car lacks a must-have, and then the labels as before. \"Looks good\" still shows when there is none of the other three. labels.test.ts covers each",
+        "A card shows \"Score 92\" in the tone of its score, which a screen reader hears as \"Score 92 out of 100\"",
+        "The flows card-labels, later-cards and labels-refresh name the score in the lists that they expect",
+        "Sytner's own links on a card can still be pressed, and the order of its cards is unchanged"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/labels.test.ts apps/extension/src/handle-cars.test.ts && pnpm build && pnpm e2e -- card-labels later-cards labels-refresh",
+      "likelyFiles": [
+        "packages/shared/src/labels.ts",
+        "apps/extension/src/handle-cars.test.ts",
+        "apps/extension/e2e/card-labels.spec.ts",
+        "apps/extension/e2e/later-cards.spec.ts",
+        "apps/extension/e2e/labels-refresh.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s5-see-labels-in-sytners-results",
+      "dependsOn": ["label-look"],
+      "risk": "medium",
+      "riskReason": "changes what the worker sends to every open tab",
+      "areas": ["shared", "extension"]
+    },
+    {
+      "key": "note-judged",
+      "title": "Judge a car page's note as the shortlist does",
+      "goal": "The worker answers car-page-seen with the car's verdicts, judged against all the stored cars and the saved mileage numbers.",
+      "acceptance": [
+        "The answer of kind read has verdicts as in spec/interfaces.md, beside options, missing and notListed",
+        "A test shows that the other stored cars change the price verdict, and that the saved mileage numbers change the mileage verdict",
+        "The score and verdicts are those that rankCars and verdictsFor give for the same car",
+        "What is stored, and each other kind of answer, is as before"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/handle-car-page.test.ts apps/extension/src/car-note.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/types.ts",
+        "apps/extension/src/handle-car-page.ts",
+        "apps/extension/src/handle-car-page.test.ts",
+        "apps/extension/src/stored.ts",
+        "apps/extension/src/car-note.test.ts"
+      ],
+      "spec": "spec/interfaces.md#messages-to-the-worker",
+      "dependsOn": ["verdicts"],
+      "risk": "medium",
+      "riskReason": "changes a message that the worker and the page share",
+      "areas": ["shared", "extension"]
+    },
+    {
+      "key": "note-again",
+      "title": "Answer a car page that is sent again without a new sighting",
+      "goal": "The worker takes again on car-page-seen and answers from what is stored, so that an open note can ask once more.",
+      "acceptance": [
+        "With again, a result of kind car or gone for a stored car writes nothing, and the note is worked out from the stored car, as gone when it has goneAt. No time of the car changes",
+        "With again, a car that isn't stored is taken as a first message",
+        "With again, other-page, unreadable and not-used get the answer that they got the first time, and write nothing",
+        "again that isn't a boolean is answered invalid",
+        "A message that wrote nothing tells no tab, so that two open tabs can't keep setting each other off. A test shows it"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/handle-car-page.test.ts apps/extension/src/stored.test.ts apps/extension/src/tell-tabs.test.ts",
+      "likelyFiles": [
+        "apps/extension/src/handle-car-page.ts",
+        "apps/extension/src/handle-car-page.test.ts",
+        "apps/extension/src/stored.ts",
+        "apps/extension/src/stored.test.ts",
+        "apps/extension/src/tell-tabs.test.ts"
+      ],
+      "spec": "spec/interfaces.md#messages-to-the-worker",
+      "dependsOn": ["note-judged"],
+      "risk": "high",
+      "riskReason": "decides what is saved for a car",
+      "areas": ["extension"]
+    },
+    {
+      "key": "note-look",
+      "title": "Give the note on Sytner's pages the new look",
+      "goal": "The note, and the line that says that cards couldn't be checked, have the panel, buttons and type of \"How it looks\".",
+      "acceptance": [
+        "The colours, type and shapes come from looks.ts: light colours only, and Arial, else any sans-serif",
+        "Its buttons are at least 32 pixels high, with a line of 3:1 or more around them and a focus ring of 2 pixels, 2 pixels away",
+        "It stays in the bottom left corner, and its words are as before",
+        "The accessibility flow finds 4.5:1 contrast for its text, with the browser in light and in dark"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/car-note.test.ts && pnpm build && pnpm e2e -- accessibility car-page",
+      "likelyFiles": [
+        "apps/extension/src/note.ts",
+        "apps/extension/src/looks.ts",
+        "apps/extension/src/car-note.test.ts",
+        "apps/extension/e2e/accessibility.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#how-it-looks",
+      "dependsOn": ["label-look", "note-judged"],
+      "risk": "medium",
+      "riskReason": "changes what is added to another party's page",
+      "areas": ["extension"]
+    },
+    {
+      "key": "note-verdicts",
+      "title": "Show the score and verdicts on a car page's note",
+      "goal": "On the page of a car of a saved model, the note gives the score and the three verdicts, and then what was read.",
+      "acceptance": [
+        "The note shows the score and the price, mileage and must-have verdicts, in words and in the look of their tones, and then \"110 options read.\" with the must-haves that are missing or not listed",
+        "A car that lacks a must-have shows \"No score\"",
+        "A screen reader hears \"Score 92 out of 100\", then the verdicts, as one message",
+        "The other messages of the note, its Reload button and its Close button are as before. Names from storage are put in as text",
+        "The flows car-page, move-within-site and journey expect the new words, with no fewer tests or expects"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/car-note.test.ts && pnpm build && pnpm e2e -- car-page move-within-site journey",
+      "likelyFiles": [
+        "apps/extension/src/note.ts",
+        "apps/extension/src/car-note.ts",
+        "apps/extension/src/car-note.test.ts",
+        "apps/extension/e2e/car-page.spec.ts",
+        "apps/extension/e2e/move-within-site.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s4-read-a-car-page",
+      "dependsOn": ["note-look"],
+      "risk": "medium",
+      "riskReason": "changes what is added to another party's page",
+      "areas": ["extension"]
+    },
+    {
+      "key": "popup-mileage",
+      "title": "Change the mileage numbers in the popup's Setup",
+      "goal": "Setup has the two mileage fields, saved as before, and what is half typed is there when the popup opens again.",
+      "acceptance": [
+        "Normal and heavy miles a year show the saved numbers, and are saved by the rules of S7. What can't be saved has the reason at its field",
+        "Text that isn't saved is kept as a draft by the field's name, and comes back when the popup opens again. Saving clears it",
+        "When saving fails, the popup says \"Couldn't save. Nothing was changed.\" and keeps what was typed",
+        "The tests of this in settings-form.test.ts and settings.spec.ts are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/settings-form.test.ts && pnpm build && pnpm e2e -- settings.spec",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.ts",
+        "apps/extension/src/settings-form.ts",
+        "apps/extension/src/settings-form.test.ts",
+        "apps/extension/e2e/settings.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s7-change-the-mileage-numbers",
+      "dependsOn": ["popup-view"],
+      "risk": "low",
+      "riskReason": "one form of one screen, saved by an existing message",
+      "areas": ["extension"]
+    },
+    {
+      "key": "popup-list",
+      "title": "List the cars in the popup as compact rows",
+      "goal": "The popup's Shortlist has one row for each car of the saved models, best first, with its score and verdicts in words.",
+      "acceptance": [
+        "A row shows the score, make, model and variant over year and dealer, price over its verdict, mileage over its verdict, and the must-have verdict. Every verdict has its words and the look of its tone",
+        "A row also says \"Reserved\", \"Ex-demonstrator\" and \"Not seen for N days, may be sold\" when they hold",
+        "The title opens the car page in a new tab, at an address built from the checked id. All text from storage is put in as text",
+        "The list follows changes in storage without a reload, and the focus stays on the same car",
+        "The tests of this in shortlist-view.test.ts are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/shortlist-view.test.ts && pnpm build && pnpm e2e -- popup-rows",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.ts",
+        "apps/extension/src/popup-shortlist.ts",
+        "apps/extension/src/shortlist-view.test.ts",
+        "apps/extension/e2e/popup-rows.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s6-see-the-shortlist",
+      "dependsOn": ["popup-mileage", "label-look"],
+      "risk": "medium",
+      "riskReason": "new module that shows text from another site",
+      "areas": ["extension"]
+    },
+    {
+      "key": "popup-columns",
+      "title": "Line the rows' facts up in columns",
+      "goal": "The user scans down a column of the shortlist to compare cars, and the rows still fit when the popup is zoomed.",
+      "acceptance": [
+        "In a flow at 760 pixels, with cars that have different verdicts, each verdict is in words on the closed row and the same kind of fact starts at the same place in every row",
+        "From 300 to 700 pixels wide a row's facts stack, and under 300 the wide layout stays. From 380 nothing scrolls sideways, also with names of 80 letters without a space",
+        "With 1,000 stored cars the first row is there within 1 second of opening, in a flow",
+        "A unit test checks that the light tone colours in popup.css are those in looks.ts"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/looks.test.ts && pnpm build && pnpm e2e -- popup-rows",
+      "likelyFiles": [
+        "apps/extension/src/popup.css",
+        "apps/extension/src/popup-shortlist.ts",
+        "apps/extension/src/looks.test.ts",
+        "apps/extension/e2e/popup-rows.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s6-see-the-shortlist",
+      "dependsOn": ["popup-list"],
+      "risk": "low",
+      "riskReason": "layout of one screen",
+      "areas": ["extension"]
+    },
+    {
+      "key": "popup-details",
+      "title": "Open a row for the full reasons",
+      "goal": "A Details button in each row opens it for everything that is known of the car and why it has its score.",
+      "acceptance": [
+        "An open row shows its mileage and price reasons, each must-have with what is known of it in the words of S6, and when it was last seen",
+        "Details is at least 32 pixels high, names its car, and tells a screen reader whether the row is open. More than one row can be open",
+        "Which cars are open is kept in the view and comes back when the popup opens again. One that has gone is left out",
+        "The tests of this in shortlist-view.test.ts are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/shortlist-view.test.ts && pnpm build && pnpm e2e -- popup-rows",
+      "likelyFiles": [
+        "apps/extension/src/popup-shortlist.ts",
+        "apps/extension/src/popup.css",
+        "apps/extension/src/shortlist-view.test.ts",
+        "apps/extension/e2e/popup-rows.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s6-see-the-shortlist",
+      "dependsOn": ["popup-columns"],
+      "risk": "low",
+      "riskReason": "one part of one screen",
+      "areas": ["extension"]
+    },
+    {
+      "key": "popup-order",
+      "title": "Choose the order and the model of the shortlist",
+      "goal": "The user sorts the rows five ways and narrows them to one model, and the popup remembers both.",
+      "acceptance": [
+        "The choices are \"Best first\", \"Lowest price\", \"Lowest mileage\", \"Newest\" and \"Last seen\", and the rows follow inOrder()",
+        "The list can be narrowed to one saved model and back to all, and a car belongs to the longest model that it matches",
+        "The order and the model are kept in the view and come back. A model that has gone falls back to all models",
+        "The tests of this in shortlist-view.test.ts and shortlist.spec.ts are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/shortlist-view.test.ts && pnpm build && pnpm e2e -- shortlist.spec",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.css",
+        "apps/extension/src/popup-shortlist.ts",
+        "apps/extension/src/shortlist-view.test.ts",
+        "apps/extension/e2e/shortlist.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s6-see-the-shortlist",
+      "dependsOn": ["popup-details", "order-cars"],
+      "risk": "low",
+      "riskReason": "one part of one screen",
+      "areas": ["extension"]
+    },
+    {
+      "key": "popup-hidden",
+      "title": "Hide the cars that lack a must-have in the popup",
+      "goal": "Cars that are read and lack a must-have are behind a button with their count, and the user can look at them.",
+      "acceptance": [
+        "\"3 cars hidden: missing a must-have\" shows them, and hides them again. It counts those of the chosen model, and isn't there when there are none",
+        "A hidden car's row says \"No score\" and what is missing, and they are in the chosen order",
+        "A car with a thin list, or one that isn't read, is never hidden",
+        "Whether they are shown is kept in the view and comes back",
+        "The tests of this in shortlist-view.test.ts and hidden-cars.spec.ts are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/shortlist-view.test.ts && pnpm build && pnpm e2e -- hidden-cars",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.css",
+        "apps/extension/src/popup-shortlist.ts",
+        "apps/extension/src/shortlist-view.test.ts",
+        "apps/extension/e2e/hidden-cars.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s6-see-the-shortlist",
+      "dependsOn": ["popup-order"],
+      "risk": "low",
+      "riskReason": "one part of one screen",
+      "areas": ["extension"]
+    },
+    {
+      "key": "popup-removed",
+      "title": "Remove a car in the popup, or put it back",
+      "goal": "An open row has a Remove button, and \"Show removed cars\" lists the removed ones, each with a way back.",
+      "acceptance": [
+        "Remove takes the car off at once and says so, and the focus moves to a car near it. It stays away when it is seen again",
+        "\"Show removed cars\" lists them in the chosen order, for the chosen model, and Put back returns one to where it was",
+        "When saving fails, the popup says \"Couldn't save. Nothing was changed.\" and the car stays",
+        "Whether removed cars are shown is kept in the view and comes back",
+        "The tests of this in shortlist-view.test.ts and removed-cars.spec.ts are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/shortlist-view.test.ts && pnpm build && pnpm e2e -- removed-cars",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.css",
+        "apps/extension/src/popup-shortlist.ts",
+        "apps/extension/src/shortlist-view.test.ts",
+        "apps/extension/e2e/removed-cars.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s6-see-the-shortlist",
+      "dependsOn": ["popup-hidden"],
+      "risk": "medium",
+      "riskReason": "asks the worker to change what is saved for a car",
+      "areas": ["extension"]
+    },
+    {
+      "key": "popup-notices",
+      "title": "Say in the popup when the shortlist is empty or incomplete",
+      "goal": "The popup's Shortlist says what to do when there is nothing to show, and since when something went wrong.",
+      "acceptance": [
+        "With no saved model it says \"Add a model to start\", with a button that opens Setup. With models and no cars it says how to browse to them, with a link to Sytner's search",
+        "The three messages with a date, for cars that couldn't be read, new cars that couldn't be saved and labels that couldn't be worked out, show as before and go when they no longer hold",
+        "When what is stored can't be read, the popup says so, with a button that tries again",
+        "The tests of this in shortlist-view.test.ts and shortlist-notices.spec.ts are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags",
+        "No test in shortlist-view.test.ts uses shortlist.html or shortlist-view.ts any more"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/shortlist-view.test.ts && pnpm build && pnpm e2e -- shortlist-notices",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.css",
+        "apps/extension/src/popup-shortlist.ts",
+        "apps/extension/src/shortlist-view.test.ts",
+        "apps/extension/e2e/shortlist-notices.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#screens-and-what-they-do-when-things-go-wrong",
+      "dependsOn": ["popup-removed"],
+      "risk": "low",
+      "riskReason": "texts and states of one screen",
+      "areas": ["extension"]
+    },
+    {
+      "key": "compare-cars",
+      "title": "Work out a comparison of two or three cars",
+      "goal": "compare() gives the rows of S8 for two or three ranked cars, each cell in words and marked when it is the best.",
+      "acceptance": [
+        "Every row of the table in S8 is there, in its order, with a cell for each car in the order given",
+        "Price for spec says \"6% less than 8 similar cars\", \"Same as 8 similar cars\", with \"of any version\" when it holds, or why it isn't compared",
+        "Best needs two known values that aren't all the same, and is on all that share it. Values are compared as shown, rounded: a test has two cars whose percentages round to one number",
+        "No price is best when one of them excludes VAT, and a value that isn't known is never best",
+        "Must-haves of different models are one row when their names are the same as a wording is compared. A car whose model doesn't have it says \"Not a must-have\" and doesn't count as known"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false packages/shared/src/compare.test.ts",
+      "likelyFiles": [
+        "packages/shared/src/compare.ts",
+        "packages/shared/src/compare.test.ts",
+        "packages/shared/src/reasons.ts",
+        "packages/shared/src/index.ts"
+      ],
+      "spec": "spec/SPEC.md#s8-compare-cars-side-by-side",
+      "dependsOn": ["verdicts"],
+      "risk": "low",
+      "riskReason": "pure logic with its own tests",
+      "areas": ["shared"]
+    },
+    {
+      "key": "popup-ticks",
+      "title": "Tick up to three cars to compare",
+      "goal": "Each row of the shortlist and of the hidden cars has a Compare tick box, and a bar says how many are ticked.",
+      "acceptance": [
+        "With three ticked the other boxes are disabled, and the popup says \"Three cars at most\"",
+        "With one ticked or more, a bar at the bottom says how many, with Clear. It covers no row that has the focus",
+        "Ticks stay when the model or the order changes, and come back when the popup opens again. A car that is removed, gone or deleted loses its tick",
+        "A tick box has an area of at least 24 by 24 pixels, and names its car"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/shortlist-view.test.ts && pnpm build && pnpm e2e -- popup-compare",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.css",
+        "apps/extension/src/popup-shortlist.ts",
+        "apps/extension/src/shortlist-view.test.ts",
+        "apps/extension/e2e/popup-compare.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s8-compare-cars-side-by-side",
+      "dependsOn": ["popup-notices"],
+      "risk": "low",
+      "riskReason": "one part of one screen",
+      "areas": ["extension"]
+    },
+    {
+      "key": "popup-compare",
+      "title": "Compare the ticked cars side by side",
+      "goal": "The bar's Compare button opens a table with a column for each ticked car and the best value in each row marked.",
+      "acceptance": [
+        "Compare is in the bar and needs two ticked cars. The table has the rows of compare(), and a best cell has the word \"Best\"",
+        "The columns are in the order of \"Best first\", with cars without a score last. Each car's name opens its page in a new tab, and headers are tied to their cells for a screen reader",
+        "Back returns to the shortlist as it was. When fewer than two cars are left, the popup goes back by itself",
+        "The comparison comes back when the popup opens again",
+        "With three cars and names of 80 letters, nothing scrolls sideways at 380 pixels wide"
+      ],
+      "verify": "pnpm build && pnpm e2e -- popup-compare",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.ts",
+        "apps/extension/src/popup.css",
+        "apps/extension/src/popup-compare.ts",
+        "apps/extension/e2e/popup-compare.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s8-compare-cars-side-by-side",
+      "dependsOn": ["popup-ticks", "compare-cars"],
+      "risk": "medium",
+      "riskReason": "new module and screen",
+      "areas": ["extension"]
+    },
+    {
+      "key": "setup-pick",
+      "title": "Add a model by pressing one that was seen",
+      "goal": "Setup lists the saved models, and one search field offers those that were seen on Sytner. Pressing one saves it and opens it.",
+      "acceptance": [
+        "The field filters the seen models, newest first, without those saved already. Each word typed must be in the make or the model, ignoring case. At most 8 are shown, each a button",
+        "Pressing one saves it, once however fast it is pressed, and opens it for its must-haves. Only one saved model is open at a time",
+        "With 10 saved, adding is disabled and the popup says why",
+        "The open model and the text in the field are kept in the view and come back",
+        "The tests of this in models-form.test.ts, and in models.spec.ts the flow on what was seen, are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/models-form.test.ts && pnpm build && pnpm e2e -- models.spec",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.ts",
+        "apps/extension/src/popup-models.ts",
+        "apps/extension/src/models-form.test.ts",
+        "apps/extension/e2e/models.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s1-follow-a-model",
+      "dependsOn": ["popup-list"],
+      "risk": "medium",
+      "riskReason": "new module that edits the models that every other part uses",
+      "areas": ["extension"]
+    },
+    {
+      "key": "setup-type",
+      "title": "Type a model that was not seen",
+      "goal": "\"Type a model instead\" opens a make and a model field, for any text.",
+      "acceptance": [
+        "The fields save any make and model. An empty one isn't saved, and says why",
+        "With nothing seen they are open from the start, with \"Open a search on Sytner to see its models here\" and a link to Sytner's search",
+        "Half-typed text is kept and comes back with the part open. Saving or cancelling clears it",
+        "When saving fails, the popup says \"Couldn't save. Nothing was changed.\" and keeps what was typed",
+        "The tests of this in models-form.test.ts, and in models.spec.ts the flows on 10 models and on a failed save, are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/models-form.test.ts && pnpm build && pnpm e2e -- models.spec",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.css",
+        "apps/extension/src/popup-models.ts",
+        "apps/extension/src/models-form.test.ts",
+        "apps/extension/e2e/models.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s1-follow-a-model",
+      "dependsOn": ["setup-pick"],
+      "risk": "low",
+      "riskReason": "one form of one screen, saved by an existing message",
+      "areas": ["extension"]
+    },
+    {
+      "key": "setup-edit-model",
+      "title": "Edit or remove a saved model in the popup",
+      "goal": "An open model in Setup can be given another make and model, or removed after a question in the popup.",
+      "acceptance": [
+        "Editing keeps the model's id and must-haves. Cancelling leaves it as it was",
+        "Remove asks first, and says that its cars are removed too. Nothing is removed without a yes, or when the worker fails",
+        "A half-typed edit is kept under the model's id and comes back. It is dropped when the model has gone, and never ends up in another model",
+        "The tests of this in models-form.test.ts, and the rest of models.spec.ts, are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags",
+        "No test in models-form.test.ts uses settings.html or models-form.ts any more"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/models-form.test.ts && pnpm build && pnpm e2e -- models.spec",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.css",
+        "apps/extension/src/popup-models.ts",
+        "apps/extension/src/models-form.test.ts",
+        "apps/extension/e2e/models.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s1-follow-a-model",
+      "dependsOn": ["setup-type"],
+      "risk": "high",
+      "riskReason": "removing a model deletes its stored cars",
+      "areas": ["extension"]
+    },
+    {
+      "key": "setup-press",
+      "title": "Set the usual must-haves by pressing them",
+      "goal": "The nine starter must-haves are buttons in an open model, each pressed or not, saved as fast as they are pressed.",
+      "acceptance": [
+        "Pressing one adds that must-have with its wordings, and pressing it again removes it. It counts as pressed when the model has a must-have of that name, as a wording is compared",
+        "Presses are saved one after another, each on top of the one before. A test presses all nine before the first is saved, and all nine are saved",
+        "When one can't be saved its button goes back, the popup says so, and the others are still saved",
+        "A flow starts from an empty popup with a seen model, and saves that model and three must-haves with at most 6 presses, which it counts, and no typing",
+        "The tests of this in must-haves-form.test.ts are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/must-haves-form.test.ts && pnpm build && pnpm e2e -- setup-presses",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.ts",
+        "apps/extension/src/popup-must-haves.ts",
+        "apps/extension/src/must-haves-form.test.ts",
+        "apps/extension/e2e/setup-presses.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s2-set-must-haves-for-a-model",
+      "dependsOn": ["setup-edit-model"],
+      "risk": "medium",
+      "riskReason": "fast writes to the same model could lose one another",
+      "areas": ["extension"]
+    },
+    {
+      "key": "setup-own-must-have",
+      "title": "Add any other must-have by its name",
+      "goal": "One field in an open model adds a must-have that isn't among the usual ones.",
+      "acceptance": [
+        "The name alone is enough, and is its first wording. An empty name, or one that the model has already, isn't saved and says why",
+        "With 20 saved, adding is disabled, also by the buttons, and the popup says why",
+        "Half-typed text is kept under the model's id, comes back, and is cleared by saving",
+        "When saving fails, the popup says \"Couldn't save. Nothing was changed.\" and keeps what was typed",
+        "The tests of this in must-haves-form.test.ts, and in must-haves.spec.ts the flow on 20 must-haves, are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/must-haves-form.test.ts && pnpm build && pnpm e2e -- must-haves",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.css",
+        "apps/extension/src/popup-must-haves.ts",
+        "apps/extension/src/must-haves-form.test.ts",
+        "apps/extension/e2e/must-haves.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s2-set-must-haves-for-a-model",
+      "dependsOn": ["setup-press"],
+      "risk": "low",
+      "riskReason": "one form of one screen, saved by an existing message",
+      "areas": ["extension"]
+    },
+    {
+      "key": "setup-wordings",
+      "title": "Change a must-have's name and wordings",
+      "goal": "A Wordings button on each must-have, with how many there are, opens its name and its wordings to be changed.",
+      "acceptance": [
+        "The name and up to 9 other wordings can be changed. The name stays the first wording, and empty or repeated lines are left out",
+        "More than 10 wordings, an empty name or one that the model has already isn't saved, and the field says why",
+        "Half-typed text is kept under the model's id and the must-have's name, and comes back with that part open. Saving or cancelling clears it",
+        "The tests of this in must-haves-form.test.ts, and in must-haves.spec.ts the flow on 10 wordings, are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/must-haves-form.test.ts && pnpm build && pnpm e2e -- must-haves",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.css",
+        "apps/extension/src/popup-must-haves.ts",
+        "apps/extension/src/must-haves-form.test.ts",
+        "apps/extension/e2e/must-haves.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s2-set-must-haves-for-a-model",
+      "dependsOn": ["setup-own-must-have"],
+      "risk": "low",
+      "riskReason": "one form of one screen, saved by an existing message",
+      "areas": ["extension"]
+    },
+    {
+      "key": "setup-undo",
+      "title": "Undo the removal of a must-have",
+      "goal": "Each must-have has a Remove button, and what was removed can be put back.",
+      "acceptance": [
+        "Remove, or pressing a usual one again, offers Undo until the next change or until the popup closes",
+        "Undo puts the must-have back as it was, in its place, with its wordings",
+        "When saving fails, nothing changes and the popup says so. The focus is never lost when a row goes or comes back",
+        "The tests of this in must-haves-form.test.ts, and the rest of must-haves.spec.ts, are changed in place to use the popup. No test file is deleted, and none ends with fewer tests, expects or @smoke tags",
+        "No test in must-haves-form.test.ts uses settings.html or must-haves-form.ts any more"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/must-haves-form.test.ts && pnpm build && pnpm e2e -- must-haves",
+      "likelyFiles": [
+        "apps/extension/src/popup.html",
+        "apps/extension/src/popup.css",
+        "apps/extension/src/popup-must-haves.ts",
+        "apps/extension/src/must-haves-form.test.ts",
+        "apps/extension/e2e/must-haves.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s2-set-must-haves-for-a-model",
+      "dependsOn": ["setup-wordings"],
+      "risk": "medium",
+      "riskReason": "removes and restores what is saved for a model",
+      "areas": ["extension"]
+    },
+    {
+      "key": "note-follows",
+      "title": "Change the open note when a model or a number changes",
+      "goal": "The note on an open car page follows a change that is made in the popup, without a reload.",
+      "acceptance": [
+        "After judgements-changed the page is sent once more, with again, and the note changes in place",
+        "A note that the user closed stays closed until the next page, and a note that says the same isn't announced again",
+        "A note that asks for a reload keeps asking, and a car whose model was just added gets its note",
+        "A flow opens a car page, changes the mileage numbers in the popup, and sees the mileage verdict on the note change, with lastSeenAt as it was",
+        "When the extension was updated with the page open, it stops without a word"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/car-note.test.ts && pnpm build && pnpm e2e -- note-refresh",
+      "likelyFiles": [
+        "apps/extension/src/content.ts",
+        "apps/extension/src/car-note.ts",
+        "apps/extension/src/note.ts",
+        "apps/extension/src/car-note.test.ts",
+        "apps/extension/e2e/note-refresh.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#s4-read-a-car-page",
+      "dependsOn": ["note-again", "note-verdicts", "popup-mileage"],
+      "risk": "medium",
+      "riskReason": "state shared across tabs",
+      "areas": ["extension"]
+    },
+    {
+      "key": "popup-return",
+      "title": "Bring the whole popup back as it was",
+      "goal": "Closing the popup in the middle of anything and opening it again shows the same place, down to the scroll.",
+      "acceptance": [
+        "How far the shortlist was scrolled is kept, gathered for 200 ms at most, and comes back once the rows are there",
+        "A flow leaves a half-filled form, an open car, a sort order and two ticked cars, closes the popup, opens it again, and finds all of them",
+        "What has gone meanwhile, such as a ticked car or the open model, is left out without a message, and the text of a model that has gone is dropped",
+        "With session storage refusing every write, the popup still lists cars and saves a model"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src/popup-view.test.ts && pnpm build && pnpm e2e -- popup-return",
+      "likelyFiles": [
+        "apps/extension/src/popup-view.ts",
+        "apps/extension/src/popup-view.test.ts",
+        "apps/extension/src/popup-shortlist.ts",
+        "apps/extension/src/popup-screens.ts",
+        "apps/extension/e2e/popup-return.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#the-popup",
+      "dependsOn": ["popup-compare", "setup-undo"],
+      "risk": "medium",
+      "riskReason": "state that every screen of the popup shares",
+      "areas": ["extension"]
+    },
+    {
+      "key": "flows-labels",
+      "title": "Drive the label flows through the popup",
+      "goal": "The flows on labels and on moves within the site set their models up in the popup, so that none needs the old pages.",
+      "acceptance": [
+        "A helper beside the flows follows a model with its must-haves through the popup's Setup, as a user does",
+        "card-labels, later-cards, move-within-site and labels-refresh open popup.html and neither old page, and check all that they did",
+        "No flow ends with fewer tests, expects or @smoke tags"
+      ],
+      "verify": "pnpm build && pnpm e2e -- card-labels later-cards move-within-site labels-refresh",
+      "likelyFiles": [
+        "apps/extension/e2e/setup.ts",
+        "apps/extension/e2e/card-labels.spec.ts",
+        "apps/extension/e2e/later-cards.spec.ts",
+        "apps/extension/e2e/move-within-site.spec.ts",
+        "apps/extension/e2e/labels-refresh.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#testing-strategy",
+      "dependsOn": ["label-score", "note-verdicts", "popup-notices", "setup-wordings"],
+      "risk": "low",
+      "riskReason": "test-only",
+      "areas": ["extension"]
+    },
+    {
+      "key": "flows-journey",
+      "title": "Drive the car page and journey flows through the popup",
+      "goal": "The flow from a search to a ranked shortlist, and those on car pages, use the popup alone.",
+      "acceptance": [
+        "car-page and journey open popup.html and neither old page, and neither ends with fewer tests, expects or @smoke tags",
+        "The journey finds the scores and reasons that it found before, number for number, and the hidden car with \"No score\"",
+        "The journey's only requests are the pages that it opens itself"
+      ],
+      "verify": "pnpm build && pnpm e2e -- car-page journey",
+      "likelyFiles": ["apps/extension/e2e/car-page.spec.ts", "apps/extension/e2e/journey.spec.ts"],
+      "spec": "spec/SPEC.md#success-criteria",
+      "dependsOn": ["flows-labels"],
+      "risk": "low",
+      "riskReason": "test-only",
+      "areas": ["extension"]
+    },
+    {
+      "key": "data-from-v1",
+      "title": "Prove that what version 0.1.0 saved is still there",
+      "goal": "A flow starts from storage as version 0.1.0 wrote it, and finds all of it in the popup.",
+      "acceptance": [
+        "The flow puts in models, must-haves with wordings, read, hidden and removed cars, and mileage numbers, in the shape that 0.1.0 saved them",
+        "Each of them shows in the popup, and a change to one leaves the others, and fields that this version doesn't know, as they were",
+        "The popup writes nothing of a model, a car or a setting to session storage alone"
+      ],
+      "verify": "pnpm build && pnpm e2e -- data-from-v1",
+      "likelyFiles": ["apps/extension/e2e/data-from-v1.spec.ts"],
+      "spec": "spec/interfaces.md#storage",
+      "dependsOn": ["popup-notices", "setup-undo"],
+      "risk": "low",
+      "riskReason": "test-only",
+      "areas": ["extension"]
+    },
+    {
+      "key": "popup-accessible",
+      "title": "Prove that the popup works by keyboard, zoomed, light and dark",
+      "goal": "Every screen and state of the popup meets the accessibility line in CONSTRAINTS.md, and the flow that checked the old pages checks it.",
+      "acceptance": [
+        "accessibility.spec.ts goes through the shortlist, the comparison and Setup with the keyboard alone: every control is reached, has a name and shows the focus ring",
+        "At 380 by 300 pixels, with every state open and names of 80 letters, no screen scrolls sideways",
+        "In light and in dark all text is 4.5:1 or more, the edges of controls and the focus ring are 3:1 or more, and no colour says what words don't",
+        "Buttons are at least 32 pixels high, and each tick box has an area of 24 by 24",
+        "The flow opens neither old page, and ends with no fewer tests or expects"
+      ],
+      "verify": "pnpm build && pnpm e2e -- accessibility",
+      "likelyFiles": [
+        "apps/extension/e2e/accessibility.spec.ts",
+        "apps/extension/src/popup.css",
+        "apps/extension/src/popup.html"
+      ],
+      "spec": "spec/SPEC.md#screens-and-what-they-do-when-things-go-wrong",
+      "dependsOn": ["popup-return", "note-look"],
+      "risk": "low",
+      "riskReason": "styles and tests of existing screens",
+      "areas": ["extension"]
+    },
+    {
+      "key": "switch-to-popup",
+      "title": "Open the popup from the toolbar button and remove the old pages",
+      "goal": "The toolbar button and \"Extension options\" open popup.html, and the two old pages go, with the code that only they use.",
+      "acceptance": [
+        "The manifest names popup.html as action.default_popup and as options_ui.page, in a tab, and the worker no longer listens for a press. check-package.mjs passes, with the same sites and permissions",
+        "These are gone from src, and nothing names them: shortlist.html, shortlist.ts, settings.html, settings.ts, shortlist-view.ts, models-form.ts, must-haves-form.ts and open-shortlist.ts. No text or comment left in src speaks of a Settings page or a shortlist tab",
+        "toolbar.spec.ts is changed in place to three flows: the real popup opens, 760 wide, also after the worker stopped (@smoke); the options page opens the same popup in a tab; and with both open they show the same cars, and the last one used decides what is restored",
+        "No test file is deleted or loses a test or an expect. Those named after old code are only renamed, as they are: shortlist-view, models-form, must-haves-form and open-shortlist.test.ts get the names of the popup's modules",
+        "All flows pass, and the extension makes no request in any of them"
+      ],
+      "verify": "pnpm exec vitest run --passWithNoTests=false apps/extension/src && pnpm build && node apps/extension/scripts/check-package.mjs apps/extension/dist && pnpm e2e",
+      "likelyFiles": [
+        "apps/extension/manifest.base.json",
+        "apps/extension/src/worker.ts",
+        "apps/extension/src/open-shortlist.ts",
+        "apps/extension/src/shortlist-view.ts",
+        "apps/extension/e2e/toolbar.spec.ts"
+      ],
+      "spec": "spec/SPEC.md#the-popup",
+      "dependsOn": ["popup-accessible", "flows-journey", "data-from-v1", "note-follows"],
+      "risk": "high",
+      "riskReason": "changes what the manifest opens, and removes the pages in use",
+      "areas": ["extension"]
+    }
+  ]
+}
