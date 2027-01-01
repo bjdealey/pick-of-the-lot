@@ -29,7 +29,8 @@
         font: inherit;
         max-width: 100%;
       }
-      #cars > li {
+      #cars > li,
+      #hidden-cars > li {
         margin: 1.5rem 0;
       }
       h2 {
@@ -74,6 +75,14 @@
         </select>
       </p>
       <ol id="cars" aria-label="Cars, best first"></ol>
+      <button
+        type="button"
+        id="show-hidden"
+        aria-expanded="false"
+        aria-controls="hidden-cars"
+        hidden
+      ></button>
+      <ol id="hidden-cars" aria-label="Hidden cars" hidden></ol>
     </main>
     <script type="module" src="./shortlist.ts"></script>
   </body>
