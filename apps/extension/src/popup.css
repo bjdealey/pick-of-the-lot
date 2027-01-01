@@ -270,18 +270,19 @@ main {
   font-weight: 700;
 }
 
-#cars {
+/* The cars, and under their button those that are hidden. */
+.rows {
   margin: calc(2 * var(--step)) 0 0;
   padding: 0;
   list-style: none;
 }
 
-#cars > li {
+.rows > li {
   border-top: 1px solid var(--line);
 }
 
 /* A car's row: the score, the name, the price, the mileage and the must-haves, each in its column. */
-#cars article {
+.rows article {
   display: grid;
   grid-template-columns: 80px minmax(0, 3fr) repeat(3, minmax(0, 2fr));
   align-items: start;
@@ -290,7 +291,7 @@ main {
   padding: calc(3 * var(--step)) 0;
 }
 
-#cars p {
+.rows p {
   margin: 0;
 }
 
@@ -333,16 +334,20 @@ main {
 }
 
 /* An open row is on the surface colour, which reaches a little past it on both sides without moving anything. */
-#cars > li:has([aria-expanded='true']) {
+.rows > li:has([aria-expanded='true']) {
   background: var(--surface);
   box-shadow:
     calc(-2 * var(--step)) 0 0 var(--surface),
     calc(2 * var(--step)) 0 0 var(--surface);
 }
 
+#show-hidden {
+  margin-top: calc(3 * var(--step));
+}
+
 /* Zoomed, there's no room for columns, so the facts of a row stack. Under 300 they don't, as above. */
 @media (min-width: 300px) and (max-width: 700px) {
-  #cars article {
+  .rows article {
     grid-template-columns: minmax(0, 1fr);
   }
 

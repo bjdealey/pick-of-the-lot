@@ -76,8 +76,16 @@ const rows = (page: Page) => page.getByRole('list', { name: 'Cars, best first' }
 
 const titles = (page: Page) => rows(page).getByRole('heading', { level: 3 });
 
+/** A car's row, whether it is in the list or among the hidden cars. */
 const rowOf = (page: Page, n: number) =>
-  rows(page).getByRole('article', { name: `BMW X5 ESTATE Car ${n}` });
+  page.getByRole('article', { name: `BMW X5 ESTATE Car ${n}` });
+
+const hiddenTitles = (page: Page) =>
+  page.getByRole('list', { name: 'Hidden cars' }).getByRole('heading', { level: 3 });
+
+/** Shows the car that lacks a must-have, which is behind its button. */
+const showHidden = (page: Page) =>
+  page.getByRole('button', { name: '1 car hidden: missing a must-have' }).click();
 
 /** The fills of "How it looks" in light, as the browser gives them. */
 const fills = {
@@ -94,14 +102,15 @@ test('lists the cars of the saved models as rows, best first, with verdicts in w
   await expect(page.getByRole('heading', { level: 2, name: 'Shortlist' })).toBeVisible();
   await expect(titles(page)).toHaveCount(0);
 
-  // What browsing stores appears without a reload. The one that lacks the must-have is last.
+  // What browsing stores appears without a reload. The one that lacks the must-have is hidden.
   await saveCars(extension, cars());
   await expect(titles(page)).toHaveText([
     'BMW X5 ESTATE Car 1',
     'BMW X5 ESTATE Car 4',
     'BMW X5 ESTATE Car 2',
-    'BMW X5 ESTATE Car 3',
   ]);
+  await showHidden(page);
+  await expect(hiddenTitles(page)).toHaveText(['BMW X5 ESTATE Car 3']);
 
   /** Each verdict of a row: its words, and the fill and mark of its tone. */
   const expected: [number, [string, keyof typeof fills][]][] = [
@@ -193,7 +202,8 @@ test('keeps the focus on a car as the list changes, and its title opens its page
 
 /** Where each fact of a row is, from the row's top left corner, in whole pixels. */
 const places = (page: Page) =>
-  rows(page)
+  page
+    .locator('#shortlist')
     .getByRole('article')
     .evaluateAll((articles) =>
       articles.map((article) => {
@@ -236,16 +246,17 @@ test('lines the same kind of fact up in every row, with each verdict in words', 
   const page = await openShortlist(extension);
   await page.setViewportSize({ width: 760, height: 560 });
   await saveCars(extension, unlikeCars());
-  await expect(titles(page)).toHaveCount(5);
+  await showHidden(page);
+  await expect(page.locator('#shortlist').getByRole('article')).toHaveCount(5);
 
-  // Nothing is opened: the words are on the row as it comes.
+  // No row is opened: the words are on the row as it comes.
   const verdicts = [
     ['.score', /^(Score \d+ out of 100|No score)$/],
     ['.price-verdict', /^(Good price|Fair price|Pricey for spec|Not compared)$/],
     ['.mileage-verdict', /^(Normal miles|High miles|Heavy miles|Not judged)$/],
     ['.must-haves', /^Must-haves: (Listed|Options not read|Missing: Tow bar)$/],
   ] as const;
-  for (const article of await rows(page).getByRole('article').all()) {
+  for (const article of await page.locator('#shortlist').getByRole('article').all()) {
     for (const [selector, words] of verdicts) {
       await expect(article.locator(selector)).toBeVisible();
       await expect(article.locator(selector)).toHaveText(words);
@@ -288,7 +299,8 @@ test('stacks the facts of a row from 300 to 700 wide, and not outside that', asy
 }) => {
   const page = await openShortlist(extension);
   await saveCars(extension, unlikeCars());
-  await expect(titles(page)).toHaveCount(5);
+  await showHidden(page);
+  await expect(page.locator('#shortlist').getByRole('article')).toHaveCount(5);
 
   for (const width of [700, 500, 380, 300]) {
     await page.setViewportSize({ width, height: 560 });
@@ -343,13 +355,13 @@ test('scrolls nothing sideways from 380 wide, also with long names without a spa
       readAt: Date.now(),
     }),
   ]);
-  await expect(titles(page)).toHaveText([`${names.make} ${names.model} ${word('V')}`]);
-  await expect(rows(page).getByText(`Missing: ${word('T')}`)).toBeVisible();
+  await showHidden(page);
+  await expect(hiddenTitles(page)).toHaveText([`${names.make} ${names.model} ${word('V')}`]);
+  const hidden = page.getByRole('list', { name: 'Hidden cars' });
+  await expect(hidden.getByText(`Missing: ${word('T')}`).first()).toBeVisible();
   // Open, so that what it opens for is measured too.
-  await rows(page)
-    .getByRole('button', { name: /^Details of/ })
-    .click();
-  await expect(rows(page).getByRole('list', { name: 'Must-haves' })).toBeVisible();
+  await hidden.getByRole('button', { name: /^Details of/ }).click();
+  await expect(hidden.getByRole('list', { name: 'Must-haves' })).toBeVisible();
 
   for (const width of [380, 500, 700, 701, 760, 1200]) {
     await page.setViewportSize({ width, height: 560 });
@@ -376,8 +388,13 @@ test('shows the first row within 1 second of opening with 1,000 stored cars', as
     car(n + 1, {
       price: 30_000 + n * 20,
       mileage: 5_000 + (n % 40) * 1_000,
-      // Read, with a list of the length that a car page gives.
-      options: fullList(...Array.from({ length: 45 }, (_, line) => `Extra number ${line}`)),
+      // Read, with a list of the length that a car page gives, and with the must-haves, so that it's listed.
+      options: fullList(
+        'Tow bar',
+        'Heated seats',
+        'Panoramic roof',
+        ...Array.from({ length: 42 }, (_, line) => `Extra number ${line}`),
+      ),
       readAt: Date.now(),
     }),
   );
@@ -420,14 +437,16 @@ test('shows the first row within 1 second of opening with 1,000 stored cars', as
 });
 
 const detailsOf = (page: Page, n: number) =>
-  rows(page).getByRole('button', { name: `Details of BMW X5 ESTATE Car ${n}` });
+  page.getByRole('button', { name: `Details of BMW X5 ESTATE Car ${n}` });
 
 test('opens rows for the full reasons, and brings them back when the popup opens again @smoke', async ({
   extension,
 }) => {
   const page = await openShortlist(extension);
   await saveCars(extension, cars());
-  await expect(titles(page)).toHaveCount(4);
+  await expect(titles(page)).toHaveCount(3);
+  await showHidden(page);
+  await expect(hiddenTitles(page)).toHaveCount(1);
 
   for (const n of [1, 2, 3, 4]) {
     const button = detailsOf(page, n);

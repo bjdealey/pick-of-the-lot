@@ -348,7 +348,7 @@ test.each([
   expect(listName()).toBe(name);
 });
 
-test('keeps the cars that lack a must-have after the others, each in the chosen order', async () => {
+test('keeps the cars that lack a must-have apart from the others, each in the chosen order', async () => {
   const wanting = { ...x5, mustHaves: [{ name: 'Tow bar', wordings: ['Tow bar'] }] };
   const lines = Array.from({ length: 15 }, (_, i) => `Option ${i}`);
   store(
@@ -362,8 +362,10 @@ test('keeps the cars that lack a must-have after the others, each in the chosen 
   );
   await openShortlist();
 
+  hiddenButton().click();
   chooseOrder('price');
-  expect(titles()).toEqual(titlesOf([2, 1, 4, 3]));
+  expect(titles()).toEqual(titlesOf([2, 1]));
+  expect(hiddenTitles()).toEqual(titlesOf([4, 3]));
 });
 
 test('keeps the order and the model, and brings them back as the popup opens', async () => {
@@ -554,22 +556,24 @@ test('follows changes in the cars and the models without a reload', async () => 
   await vi.waitFor(() => expect(titles()).toEqual(['Audi A4 Car 2']));
 });
 
-test('lists a car that lacks a must-have after the others, with no score and what it lacks', async () => {
+test('lists a car that lacks a must-have with no score and what it lacks', async () => {
   const wanting = { ...x5, mustHaves: [{ name: '<b>Tow bar</b>', wordings: ['Tow bar'] }] };
   const lines = Array.from({ length: 15 }, (_, i) => `Option ${i}`);
   // Alone, the cheaper of the two would be first.
   store([car(1, { options: lines, price: 30_000 }), car(2, { mileage: 60_000 })], [wanting]);
   await openShortlist();
+  hiddenButton().click();
 
-  expect(titles()).toEqual(['BMW X5 ESTATE Car 2', 'BMW X5 ESTATE Car 1']);
-  const [, lacking] = articles();
+  expect(titles()).toEqual(['BMW X5 ESTATE Car 2']);
+  expect(hiddenTitles()).toEqual(['BMW X5 ESTATE Car 1']);
+  const [lacking] = hiddenArticles();
   expect(says(lacking!)).toMatchObject({
     score: 'No score',
     mustHaves: 'Must-haves: Missing: <b>Tow bar</b>',
   });
   expect(looks(lacking!).at(0)).toEqual(['neutral', false]);
   expect(looks(lacking!).at(-1)).toEqual(['bad', true]);
-  expect(byId('cars').querySelector('b')).toBeNull();
+  expect(hiddenList().querySelector('b')).toBeNull();
 });
 
 test("says in the popup when the cars can't be read, until they can be", async () => {
@@ -620,7 +624,9 @@ const fullList = (...lines: string[]) => [
 const hiddenButton = () => byId<HTMLButtonElement>('show-hidden');
 const hiddenList = () => byId<HTMLOListElement>('hidden-cars');
 const hiddenArticles = () => [...hiddenList().querySelectorAll('article')];
-const hiddenTitles = () => hiddenArticles().map((each) => each.querySelector('h2')?.textContent);
+const hiddenTitles = () =>
+  hiddenArticles().map((each) => each.querySelector('h2, h3')?.textContent);
+const hiddenLink = () => hiddenList().querySelector('a')!;
 
 test('hides read cars that lack a must-have, behind a button with their count', async () => {
   store(
@@ -632,13 +638,15 @@ test('hides read cars that lack a must-have, behind a button with their count', 
     ],
     [picky],
   );
-  await setUp(document);
+  await openShortlist();
 
   expect(titles()).toEqual(['BMW X5 ESTATE Car 1']);
   expect(hiddenButton().hidden).toBe(false);
+  expect(hiddenButton().type).toBe('button');
   expect(hiddenButton().textContent).toBe('3 cars hidden: missing a must-have');
   expect(hiddenButton().getAttribute('aria-expanded')).toBe('false');
   expect(hiddenButton().getAttribute('aria-controls')).toBe('hidden-cars');
+  expect(hiddenList().getAttribute('aria-label')).toBe('Hidden cars');
   expect(hiddenList().hidden).toBe(true);
 });
 
@@ -650,16 +658,17 @@ test('shows the hidden cars, each with what it lacks, and hides them again', asy
     ],
     [picky],
   );
-  await setUp(document);
+  await openShortlist();
 
   hiddenButton().click();
   expect(hiddenButton().getAttribute('aria-expanded')).toBe('true');
   expect(hiddenList().hidden).toBe(false);
   expect(hiddenTitles()).toEqual(['BMW X5 ESTATE Car 1', 'BMW X5 ESTATE Car 2']);
-  expect(hiddenArticles().map((each) => texts(each, '.note'))).toEqual([
-    ['Missing: Panoramic roof'],
-    ['Missing: Panoramic roof, Tow bar'],
+  expect(hiddenArticles().map((each) => says(each).mustHaves)).toEqual([
+    'Must-haves: Missing: Panoramic roof',
+    'Must-haves: Missing: Panoramic roof +1',
   ]);
+  expect(hiddenArticles().map(score)).toEqual(['No score', 'No score']);
   expect(titles()).toEqual([]);
 
   hiddenButton().click();
@@ -673,6 +682,8 @@ test('never hides a car with a thin list or one that is not read', async () => {
 
   const [thin, unread] = articles();
   expect(titles()).toEqual(['BMW X5 ESTATE Car 1', 'BMW X5 ESTATE Car 2']);
+  expect(hiddenButton().hidden).toBe(true);
+  expect(hiddenTitles()).toEqual([]);
   openRows(thin!, unread!);
   expect(mustHaveLines(thin!)).toEqual([
     'Not listed, worth checking: Panoramic roof',
@@ -697,11 +708,11 @@ test('counts the hidden cars of the chosen model, with no button when there are 
     ],
     [picky, audi],
   );
-  await setUp(document);
+  await openShortlist();
   expect(hiddenButton().textContent).toBe('3 cars hidden: missing a must-have');
   hiddenButton().click();
 
-  choose('two');
+  chooseModel('two');
   expect(hiddenButton().textContent).toBe('1 car hidden: missing a must-have');
   expect(hiddenTitles()).toEqual(['Audi A4 Car 3']);
   expect(titles()).toEqual(['Audi A4 Car 4']);
@@ -713,22 +724,56 @@ test('counts the hidden cars of the chosen model, with no button when there are 
   expect(hiddenTitles()).toEqual([]);
 });
 
+test('keeps whether the hidden cars are shown, and brings that back as the popup opens', async () => {
+  store([car(1, { options: fullList() })], [picky]);
+  await openShortlist();
+
+  hiddenButton().click();
+  expect(kept.popupView).toMatchObject({ showHidden: true });
+  await openShortlist();
+  expect(hiddenButton().getAttribute('aria-expanded')).toBe('true');
+  expect(hiddenList().hidden).toBe(false);
+  expect(hiddenTitles()).toEqual(['BMW X5 ESTATE Car 1']);
+
+  hiddenButton().click();
+  expect(kept.popupView).toMatchObject({ showHidden: false });
+  await openShortlist();
+  expect(hiddenButton().getAttribute('aria-expanded')).toBe('false');
+  expect(hiddenList().hidden).toBe(true);
+});
+
+test('opens a hidden car for its reasons, and keeps it open as the popup opens again', async () => {
+  store([car(1, { options: fullList() })], [picky]);
+  await openShortlist();
+  hiddenButton().click();
+
+  openRows(hiddenArticles()[0]!);
+  expect(mustHaveLines(hiddenArticles()[0]!)).toEqual([
+    'Missing: Panoramic roof',
+    'Missing: Tow bar',
+  ]);
+  await openShortlist();
+
+  expect(detailsButton(hiddenArticles()[0]!).getAttribute('aria-expanded')).toBe('true');
+  expect(kept.popupView).toMatchObject({ openCars: [idOf(1)] });
+});
+
 test('keeps the hidden cars shown, and the focus on one, when the list is made again', async () => {
   store([car(1, { options: fullList() })], [picky]);
-  await setUp(document);
+  await openShortlist();
   hiddenButton().click();
-  hiddenList().querySelector('a')?.focus();
+  hiddenLink().focus();
 
   store([car(1, { options: fullList(), dealer: 'Sytner Nottingham' })], [picky]);
   changed({ cars: {} }, 'local');
-  await vi.waitFor(() => expect(facts(hiddenArticles()[0]!)['Dealer:']).toBe('Sytner Nottingham'));
+  await vi.waitFor(() => expect(says(hiddenArticles()[0]!).dealer).toBe('Sytner Nottingham'));
   expect(hiddenList().hidden).toBe(false);
-  expect(document.activeElement).toBe(hiddenList().querySelector('a'));
+  expect(document.activeElement).toBe(hiddenLink());
 });
 
 test('moves the focus to the button when the focused car becomes hidden', async () => {
   store([car(1)], [picky]);
-  await setUp(document);
+  await openShortlist();
   links()[0]?.focus();
 
   // It is read in another tab.
@@ -736,6 +781,17 @@ test('moves the focus to the button when the focused car becomes hidden', async 
   changed({ cars: {} }, 'local');
   await vi.waitFor(() => expect(hiddenButton().hidden).toBe(false));
   expect(document.activeElement).toBe(hiddenButton());
+});
+
+test("moves the focus to the screen's heading when the focused button has no car left to hide", async () => {
+  store([car(1, { options: fullList() })], [picky]);
+  await openShortlist();
+  hiddenButton().focus();
+
+  store([car(1, { options: fullList('Panoramic roof', 'Tow bar') })], [picky]);
+  changed({ cars: {} }, 'local');
+  await vi.waitFor(() => expect(hiddenButton().hidden).toBe(true));
+  expect(document.activeElement).toBe(byId('shortlist-heading'));
 });
 
 const shown = (id: string) => !byId(id).hidden;
@@ -1135,13 +1191,14 @@ test('says what is known of each must-have, also of a car that lacks one', async
   const wanting = { ...x5, mustHaves: wants('<b>Tow bar</b>', 'Panoramic roof') };
   store([car(1, { options: fullList('Panoramic roof') })], [wanting]);
   await openShortlist();
+  hiddenButton().click();
 
-  openRows(articles()[0]!);
-  expect(mustHaveLines(articles()[0]!)).toEqual([
+  openRows(hiddenArticles()[0]!);
+  expect(mustHaveLines(hiddenArticles()[0]!)).toEqual([
     'Missing: <b>Tow bar</b>',
     'Listed: Panoramic roof',
   ]);
-  expect(byId('cars').querySelector('b')).toBeNull();
+  expect(hiddenList().querySelector('b')).toBeNull();
 });
 
 test('keeps which cars are open, and opens them again as the popup opens', async () => {
