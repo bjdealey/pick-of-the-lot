@@ -307,6 +307,11 @@ main {
   justify-items: start;
   gap: var(--step) calc(2 * var(--step));
   padding: calc(3 * var(--step)) 0;
+  /* A row out of sight isn't laid out or painted until it comes near, so that a long list is there at once.
+     Nothing is then painted outside the article, but for a focus ring's room around it. */
+  content-visibility: auto;
+  contain-intrinsic-height: auto 112px;
+  overflow-clip-margin: var(--step);
 }
 
 .rows p {
