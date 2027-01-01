@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { CarId, Label, SeenCar } from '@pick-of-the-lot/shared';
-import { labelCards } from './card-labels.ts';
+import { labelCards, newPageLoad } from './card-labels.ts';
 
 const idOf = (n: number) => `0a1b2c3d-1111-4222-8333-${String(n).padStart(12, '0')}`;
 
@@ -38,6 +38,8 @@ const show = (...cards: string[]) => {
   document.body.innerHTML = cards.join('');
 };
 const cards = () => [...document.querySelectorAll('article')];
+const troubles = () => [...document.querySelectorAll('pick-of-the-lot-trouble')];
+const troubleRoot = () => troubles()[0]!.shadowRoot!;
 const hostOf = (element: Element) => element.querySelector('pick-of-the-lot-labels');
 const labelsOf = (element: Element) =>
   [...(hostOf(element)?.shadowRoot?.querySelectorAll('li') ?? [])].map((item) => item.textContent);
@@ -45,10 +47,12 @@ const labelsOf = (element: Element) =>
 beforeEach(() => {
   labelled = {};
   sendMessage.mockReset().mockImplementation(answer);
-  vi.stubGlobal('chrome', { runtime: { sendMessage } });
+  vi.stubGlobal('chrome', { runtime: { id: 'made-up', sendMessage } });
 });
 
 afterEach(() => {
+  vi.useRealTimers();
+  for (const host of troubles()) host.remove();
   vi.unstubAllGlobals();
 });
 
@@ -144,16 +148,99 @@ test.each([
   expect(sendMessage).not.toHaveBeenCalled();
 });
 
+/** What is left of `chrome.runtime` for a page that was open while the extension was updated: no id. */
+const contextGone = () => vi.stubGlobal('chrome', { runtime: { sendMessage } });
+
+const rejected = () => Promise.reject(new Error('Receiving end does not exist.'));
+const noAnswer = async () => undefined as never;
+
 test.each<[string, () => Promise<never>]>([
-  ['the extension was updated', () => Promise.reject(new Error('Extension context invalidated.'))],
+  ['the message is rejected', () => Promise.reject(new Error('Extension context invalidated.'))],
+  ['there is no answer', noAnswer],
+])(
+  'leaves the page as it was, without a word, when the context is gone and %s',
+  async (_, fails) => {
+    contextGone();
+    sendMessage.mockImplementation(fails);
+    show(...Array.from({ length: 101 }, (_, n) => card(n)));
+    const before = document.body.innerHTML;
+    await expect(labelCards(cards())).resolves.toBeUndefined();
+    expect(document.body.innerHTML).toBe(before);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+  },
+);
+
+test.each<[string, () => Promise<never>]>([
+  ['the message is rejected', rejected],
+  ['there is no answer', noAnswer],
   ['the worker could not save', async () => ({ ok: false, error: 'storage' }) as never],
   ['the worker could not work them out', async () => ({ ok: false, error: 'failed' }) as never],
-  ['nothing answers', async () => undefined as never],
-])('leaves the page as it was, without an error, when %s', async (_, fails) => {
+])('says in one line that the cars could not be checked when %s', async (_, fails) => {
+  vi.useFakeTimers();
   sendMessage.mockImplementation(fails);
   show(...Array.from({ length: 101 }, (_, n) => card(n)));
   const before = document.body.innerHTML;
   await expect(labelCards(cards())).resolves.toBeUndefined();
+  await vi.runAllTimersAsync();
+
+  expect(troubles()).toHaveLength(1);
+  const line = troubleRoot().querySelector('[role="status"]');
+  expect(line?.textContent).toBe(
+    "Pick of the Lot couldn't check these cars. Reload the page to try again.",
+  );
+  expect([...troubleRoot().querySelectorAll('button')].map((each) => each.textContent)).toEqual([
+    'Close',
+  ]);
+  // Nothing else on the page is changed.
+  troubles()[0]!.remove();
   expect(document.body.innerHTML).toBe(before);
   expect(sendMessage).toHaveBeenCalledTimes(1);
+});
+
+test.each<[string, () => Promise<never>]>([
+  ['the message is rejected', rejected],
+  ['there is no answer', noAnswer],
+])('keeps the labels that the cards have when %s', async (_, fails) => {
+  labelled = { [idOf(1)]: heavy };
+  show(card(1));
+  const load = newPageLoad();
+  await labelCards(cards(), load);
+  sendMessage.mockImplementation(fails);
+
+  await labelCards(cards(), load, true);
+
+  expect(labelsOf(cards()[0]!)).toEqual(['Heavy miles', 'Open to check options']);
+  expect(troubles()).toHaveLength(1);
+});
+
+test('takes the line away at the next good answer', async () => {
+  sendMessage.mockImplementationOnce(rejected);
+  show(card(1));
+  const load = newPageLoad();
+  await labelCards(cards(), load);
+  expect(troubles()).toHaveLength(1);
+
+  await labelCards(cards(), load, true);
+
+  expect(troubles()).toHaveLength(0);
+});
+
+test('sends the cards that got no answer again, with the next that are new', async () => {
+  labelled = { [idOf(1)]: heavy, [idOf(2)]: heavy };
+  sendMessage.mockImplementationOnce(noAnswer);
+  show(card(1));
+  const load = newPageLoad();
+  await labelCards(cards(), load);
+
+  document.body.insertAdjacentHTML('beforeend', card(2));
+  await labelCards([cards()[1]!], load);
+
+  // As a sighting of both: the worker has answered for neither before.
+  const [, second] = sendMessage.mock.calls.map(([message]) => message);
+  expect(second).toMatchObject({ cars: [{ id: idOf(2) }, { id: idOf(1) }] });
+  expect(second).not.toHaveProperty('again');
+  expect(cards().map(labelsOf)).toEqual([
+    ['Heavy miles', 'Open to check options'],
+    ['Heavy miles', 'Open to check options'],
+  ]);
 });

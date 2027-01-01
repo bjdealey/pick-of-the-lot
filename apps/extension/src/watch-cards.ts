@@ -1,7 +1,8 @@
 // Sytner adds and rewrites cards without loading the page again: "Show more", a changed filter, a move within the
 // site. This reads the cards that such a change touched, and no other, so that the page stays smooth.
-import { labelCards, labelsTag, newPageLoad, removeLabels } from './card-labels.ts';
+import { labelCards, labelsTag, newPageLoad, removeLabels, troubleTag } from './card-labels.ts';
 import { cardAttributes, cardSelector } from './cards.ts';
+import { removeNote } from './note.ts';
 
 /** How long changes to the page are gathered, from the first of them, before the cards are read. */
 export const gatherMs = 300;
@@ -23,11 +24,11 @@ function cardsOf({ type, target, addedNodes, removedNodes }: MutationRecord): El
 }
 
 /**
- * Labels the cards that the page has, and then those that appear or change, until messages can't be sent. Returns what
+ * Labels the cards that the page has, and then those that appear or change, until the context is gone. Returns what
  * sends all of them again, for when what the labels are worked out from has changed.
  */
 export function watchCards(page: Document): () => void {
-  const load = newPageLoad();
+  const load = newPageLoad(page);
   const touched = new Set<Element>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -38,6 +39,7 @@ export function watchCards(page: Document): () => void {
     clearTimeout(timer);
     // A label that stayed could end up beside another car, when the site reuses its card.
     removeLabels(page);
+    removeNote(page, troubleTag);
   };
 
   const readTouched = () => {

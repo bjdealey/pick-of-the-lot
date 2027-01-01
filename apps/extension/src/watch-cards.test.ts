@@ -48,6 +48,7 @@ let page: Document;
 const listOf = () => page.querySelector('main')!;
 const cards = () => [...page.querySelectorAll('article')];
 const cardAt = (index: number) => cards()[index]!;
+const troubles = () => [...page.querySelectorAll('pick-of-the-lot-trouble')];
 const add = (...html: string[]) => listOf().insertAdjacentHTML('beforeend', html.join(''));
 const hostsOf = (element: Element) => element.querySelectorAll('pick-of-the-lot-labels');
 const labelsOf = (element: Element) =>
@@ -83,7 +84,7 @@ beforeEach(() => {
   labelled = {};
   sendMessage.mockReset().mockImplementation(answer);
   vi.mocked(readCard).mockClear();
-  vi.stubGlobal('chrome', { runtime: { sendMessage } });
+  vi.stubGlobal('chrome', { runtime: { id: 'made-up', sendMessage } });
 });
 
 afterEach(() => {
@@ -264,6 +265,12 @@ test('tells of later cards that can not be read only when no card of the page co
 test('stops watching, without an error, when the extension was updated', async () => {
   labelled = { [idOf(1)]: heavy, [idOf(2)]: high };
   await watch(card(1));
+  // A line from an earlier trouble goes too: the page is told nothing more.
+  sendMessage.mockImplementationOnce(async () => undefined as never);
+  add(card(5));
+  await pass(300);
+  expect(troubles()).toHaveLength(1);
+  vi.stubGlobal('chrome', { runtime: { sendMessage } });
   sendMessage.mockImplementation(() => {
     throw new Error('Extension context invalidated.');
   });
@@ -271,6 +278,7 @@ test('stops watching, without an error, when the extension was updated', async (
   await pass(300);
   // Labels that can no longer be kept right are taken off: the site may reuse any card.
   expect(page.querySelectorAll('pick-of-the-lot-labels')).toHaveLength(0);
+  expect(troubles()).toHaveLength(0);
   vi.mocked(readCard).mockClear();
   sendMessage.mockClear();
 
@@ -283,11 +291,81 @@ test('stops watching, without an error, when the extension was updated', async (
 });
 
 test('stops watching when the first message can not be sent', async () => {
+  vi.stubGlobal('chrome', { runtime: { sendMessage } });
   sendMessage.mockRejectedValue(new Error('Extension context invalidated.'));
   await watch(card(1));
   add(card(2));
   await pass(5_000);
   expect(sendMessage).toHaveBeenCalledTimes(1);
+  expect(troubles()).toHaveLength(0);
+});
+
+test.each<[string, () => Promise<never>]>([
+  ['rejected', () => Promise.reject(new Error('Receiving end does not exist.'))],
+  ['not answered', async () => undefined as never],
+])('goes on reading the page after a message was %s', async (_, fails) => {
+  labelled = { [idOf(1)]: heavy, [idOf(2)]: high };
+  sendMessage.mockImplementationOnce(fails);
+  await watch(card(1));
+  expect(troubles()).toHaveLength(1);
+
+  add(card(2));
+  await pass(300);
+
+  expect(cards().map(labelsOf)).toEqual([['Heavy miles'], ['High miles']]);
+  expect(troubles()).toHaveLength(0);
+});
+
+test('has one line, however many messages are not answered', async () => {
+  sendMessage.mockResolvedValue(undefined as never);
+  await watch(card(1));
+  add(card(2));
+  await pass(300);
+  expect(sendMessage).toHaveBeenCalledTimes(2);
+  expect(troubles()).toHaveLength(1);
+});
+
+test('does not send again for a change that leaves a card saying what it did', async () => {
+  sendMessage.mockImplementationOnce(async () => undefined as never);
+  await watch(card(1));
+  cardAt(0).querySelector('button')!.textContent = 'Reserved';
+  await pass(5_000);
+  expect(sendMessage).toHaveBeenCalledTimes(1);
+});
+
+test('sends again, as a new sighting, a card that got no answer, when asked to send all', async () => {
+  sendMessage.mockImplementationOnce(async () => undefined as never);
+  labelled = { [idOf(1)]: heavy };
+  const readAgain = await watch(card(1));
+
+  readAgain();
+  await pass(0);
+
+  expect(sendMessage.mock.calls.map(([message]) => message.again)).toEqual([undefined, undefined]);
+  expect(labelsOf(cardAt(0))).toEqual(['Heavy miles']);
+  expect(troubles()).toHaveLength(0);
+});
+
+test('sends again, not as a new sighting, the cards whose labels got no answer', async () => {
+  labelled = { [idOf(1)]: heavy, [idOf(2)]: heavy };
+  const readAgain = await watch(card(1));
+  sendMessage.mockImplementationOnce(async () => undefined as never);
+  labelled = { [idOf(1)]: high, [idOf(2)]: heavy };
+  readAgain();
+  await pass(0);
+  expect(labelsOf(cardAt(0))).toEqual(['Heavy miles']);
+  sendMessage.mockClear();
+
+  add(card(2));
+  await pass(300);
+
+  expect(
+    sendMessage.mock.calls.map(([{ cars, again }]) => [cars.map(({ id }) => id), again]),
+  ).toEqual([
+    [[idOf(2)], undefined],
+    [[idOf(1)], true],
+  ]);
+  expect(cards().map(labelsOf)).toEqual([['High miles'], ['Heavy miles']]);
 });
 
 test('goes on watching after the worker could not save', async () => {

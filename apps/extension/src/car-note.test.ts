@@ -52,7 +52,7 @@ beforeEach(() => {
   document.body.innerHTML = '<a href="/">Made-up home</a>';
   sendMessage.mockReset();
   answers(readNote);
-  vi.stubGlobal('chrome', { runtime: { sendMessage } });
+  vi.stubGlobal('chrome', { runtime: { id: 'made-up', sendMessage } });
 });
 
 afterEach(() => {
@@ -295,18 +295,56 @@ describe('noteCarPage', () => {
     expect(hosts()).toHaveLength(0);
   });
 
-  test.each<[string, () => void]>([
-    ['a car of no saved model', () => answers({ kind: 'none' })],
-    ['an extension that was updated', () => gone()],
-  ])('shows no note for %s', async (_, arrange) => {
+  /** What is left of `chrome.runtime` for a page that was open while the extension was updated: no id. */
+  const contextGone = () => vi.stubGlobal('chrome', { runtime: { sendMessage } });
+  const noAnswers: [string, () => void][] = [
+    [
+      'the message is rejected',
+      () => sendMessage.mockRejectedValue(new Error('Receiving end does not exist.')),
+    ],
+    ['there is no answer', () => sendMessage.mockResolvedValue(undefined)],
+  ];
+
+  test('shows no note for a car of no saved model', async () => {
+    answers({ kind: 'none' });
+    await note();
+    expect(hosts()).toHaveLength(0);
+  });
+
+  test.each(noAnswers)('shows no note when the context is gone and %s', async (_, arrange) => {
+    contextGone();
     arrange();
     await note();
     expect(hosts()).toHaveLength(0);
   });
 
-  function gone(): void {
-    sendMessage.mockRejectedValue(new Error('Extension context invalidated.'));
-  }
+  test.each(noAnswers)(
+    "says in plain words that the car couldn't be checked when %s",
+    async (_, arrange) => {
+      arrange();
+      await note();
+      expect(words()).toBe(
+        "Pick of the Lot couldn't check this car. Reload the page to try again.",
+      );
+      expect(buttons()).toEqual(['Close']);
+    },
+  );
+
+  test('says nothing of a missing answer for a page that was left', async () => {
+    let reply = () => {};
+    sendMessage.mockImplementationOnce(
+      () =>
+        new Promise((_, fail) => {
+          reply = () => fail(new Error('The message channel closed.'));
+        }),
+    );
+    const asked = noteCarPage(document, `/vehicle-details/${id}`);
+    await note('/used-cars');
+    reply();
+    await asked;
+    await vi.runAllTimersAsync();
+    expect(hosts()).toHaveLength(0);
+  });
 });
 
 describe('followCarPages', () => {
