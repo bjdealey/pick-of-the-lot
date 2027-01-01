@@ -61,11 +61,12 @@ const readIds = () =>
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
-/** Starts watching a page with these cards, and waits until they are labelled. */
-async function watch(...html: string[]): Promise<void> {
+/** Starts watching a page with these cards, and waits until they are labelled. Returns what reads them all again. */
+async function watch(...html: string[]): Promise<() => void> {
   listOf().innerHTML = html.join('');
-  watchCards(page);
+  const readAgain = watchCards(page);
   await pass(0);
+  return readAgain;
 }
 
 /** The site reuses the first card for another car: it changes what is there, and keeps the elements. */
@@ -295,4 +296,51 @@ test('goes on watching after the worker could not save', async () => {
   add(card(2));
   await pass(300);
   expect(labelsOf(cardAt(1))).toEqual(['Heavy miles']);
+});
+
+test('sends all its cards again when asked, and shows what the worker then says', async () => {
+  labelled = { [idOf(1)]: heavy, [idOf(2)]: heavy };
+  const readAgain = await watch(card(1), card(2), card(3));
+
+  // A mileage number, a model's must-haves or a car has changed since.
+  labelled = { [idOf(1)]: high, [idOf(3)]: heavy };
+  readAgain();
+  await pass(0);
+
+  expect(sent()).toEqual([
+    [idOf(1), idOf(2), idOf(3)],
+    [idOf(1), idOf(2), idOf(3)],
+  ]);
+  expect(cards().map(labelsOf)).toEqual([['High miles'], [], ['Heavy miles']]);
+  expect(cards().map((element) => hostsOf(element).length)).toEqual([1, 0, 1]);
+});
+
+test('drops an answer from before it was asked to send them again', async () => {
+  labelled = { [idOf(1)]: heavy };
+  let reply = () => {};
+  sendMessage.mockImplementationOnce(
+    (message) =>
+      new Promise((done) => {
+        const old = answer(message);
+        reply = () => done(old);
+      }),
+  );
+  const readAgain = await watch(card(1));
+
+  labelled = {};
+  readAgain();
+  await pass(0);
+  reply();
+  await pass(0);
+
+  expect(hostsOf(cardAt(0))).toHaveLength(0);
+});
+
+test('does not tell again of cards when none of the page could be read', async () => {
+  const readAgain = await watch(card(1, { price: 'POA' }));
+  sendMessage.mockClear();
+  readAgain();
+  await pass(0);
+  // A later good read elsewhere may have cleared the trouble, and this one is no newer than that.
+  expect(sendMessage).not.toHaveBeenCalled();
 });

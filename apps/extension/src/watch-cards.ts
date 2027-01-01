@@ -22,8 +22,11 @@ function cardsOf({ type, target, addedNodes, removedNodes }: MutationRecord): El
   return around ? [around, ...brought] : brought;
 }
 
-/** Labels the cards that the page has, and then those that appear or change, until messages can't be sent. */
-export function watchCards(page: Document): void {
+/**
+ * Labels the cards that the page has, and then those that appear or change, until messages can't be sent. Returns what
+ * sends all of them again, for when what the labels are worked out from has changed.
+ */
+export function watchCards(page: Document): () => void {
   const load = newPageLoad();
   const touched = new Set<Element>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -55,4 +58,12 @@ export function watchCards(page: Document): void {
     attributeFilter: cardAttributes,
   });
   void read(page.querySelectorAll(cardSelector));
+
+  return () => {
+    // A page of which no card could be read has no labels, and it was told of when it was read.
+    if (!load.readable) return;
+    // Nothing that was read is still known, so each card loses its labels and gets the ones that hold now.
+    load.cards = new WeakMap();
+    void read(page.querySelectorAll(cardSelector));
+  };
 }
