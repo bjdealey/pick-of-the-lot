@@ -1358,3 +1358,216 @@ test('keeps a row open, and the focus on its button, when the list is made again
   expect(expanded()).toEqual(['false', 'true']);
   expect(document.activeElement).toBe(detailsButton(articles()[1]!));
 });
+
+const tickBox = (n: number) =>
+  document.querySelector<HTMLInputElement>(
+    `li[data-id="${idOf(n)}"] input[data-action="compare"]`,
+  )!;
+const tick = (...numbers: number[]) => numbers.forEach((n) => tickBox(n).click());
+const tickedOf = (numbers: number[]) => numbers.map((n) => tickBox(n).checked);
+const disabledOf = (numbers: number[]) => numbers.map((n) => tickBox(n).disabled);
+const said = () => byId('ticked').textContent;
+const clearButton = () => byId<HTMLButtonElement>('clear-ticks');
+/** Cars in the order 1, 2, 3, 4, best first. */
+const four = () => [1, 2, 3, 4].map((n) => car(n, { mileage: 10_000 * n }));
+const keptTicks = (numbers: number[]) =>
+  expect(kept.popupView).toMatchObject({ ticked: numbers.map(idOf) });
+
+test('has a Compare tick box on each row, hidden cars too, named after its car', async () => {
+  store(
+    [
+      car(1, { options: fullList('Panoramic roof', 'Tow bar') }),
+      car(2, { options: fullList() }),
+      car(3, { removedByUser: true }),
+    ],
+    [picky],
+  );
+  await openShortlist();
+
+  for (const n of [1, 2]) {
+    expect(tickBox(n).type).toBe('checkbox');
+    expect(tickBox(n).getAttribute('aria-label')).toBe(`Compare BMW X5 ESTATE Car ${n}`);
+    // A press of the word ticks it too.
+    expect(tickBox(n).closest('label')?.textContent).toBe('Compare');
+    expect(tickBox(n).checked).toBe(false);
+  }
+  expect(removedList().querySelector('input')).toBeNull();
+  expect(said()).toBe('');
+  expect(clearButton().hidden).toBe(true);
+});
+
+test('says in the bar how many are ticked, and keeps them', async () => {
+  store(four());
+  await openShortlist();
+
+  tick(2);
+  expect(said()).toBe('1 car ticked');
+  expect(clearButton().hidden).toBe(false);
+  keptTicks([2]);
+
+  tick(1);
+  expect(said()).toBe('2 cars ticked');
+  keptTicks([2, 1]);
+
+  tick(2, 1);
+  expect(said()).toBe('');
+  expect(clearButton().hidden).toBe(true);
+  keptTicks([]);
+});
+
+test('disables the other boxes with three ticked, and says three at most', async () => {
+  store(four());
+  await openShortlist();
+
+  tick(1, 2);
+  expect(disabledOf([1, 2, 3, 4])).toEqual([false, false, false, false]);
+  tick(3);
+  expect(said()).toBe('3 cars ticked. Three cars at most');
+  expect(disabledOf([1, 2, 3, 4])).toEqual([false, false, false, true]);
+  // A screen reader hears why that one can't be ticked.
+  expect(tickBox(4).getAttribute('aria-describedby')).toBe('ticked');
+  expect(tickBox(1).hasAttribute('aria-describedby')).toBe(false);
+
+  tick(1);
+  expect(said()).toBe('2 cars ticked');
+  expect(disabledOf([4])).toEqual([false]);
+  expect(tickBox(4).hasAttribute('aria-describedby')).toBe(false);
+});
+
+test('unticks all with Clear, and moves the focus to the first ticked car in the list', async () => {
+  store(four());
+  await openShortlist();
+  tick(4, 2, 3);
+
+  clearButton().focus();
+  clearButton().click();
+
+  expect(tickedOf([1, 2, 3, 4])).toEqual([false, false, false, false]);
+  expect(disabledOf([1, 2, 3, 4])).toEqual([false, false, false, false]);
+  expect(said()).toBe('');
+  expect(clearButton().hidden).toBe(true);
+  expect(document.activeElement).toBe(tickBox(2));
+  keptTicks([]);
+});
+
+test("moves the focus to the screen's heading at Clear when no ticked car is in sight", async () => {
+  store([car(1), car(2, { make: 'Audi', model: 'A4' })]);
+  await openShortlist();
+  tick(1);
+  chooseModel('two');
+
+  clearButton().focus();
+  clearButton().click();
+
+  expect(document.activeElement).toBe(byId('shortlist-heading'));
+});
+
+test('keeps the ticks when the model or the order changes, and as the popup opens again', async () => {
+  store([car(1), car(2, { price: 30_000 }), car(3, { make: 'Audi', model: 'A4' })]);
+  await openShortlist();
+  tick(1, 3);
+
+  chooseOrder('price');
+  expect(tickedOf([1, 2, 3])).toEqual([true, false, true]);
+  // A ticked car of another model is counted all the same.
+  chooseModel('one');
+  expect(said()).toBe('2 cars ticked');
+  chooseModel('');
+  expect(tickedOf([1, 2, 3])).toEqual([true, false, true]);
+
+  await openShortlist();
+
+  expect(tickedOf([1, 2, 3])).toEqual([true, false, true]);
+  expect(said()).toBe('2 cars ticked');
+  expect(clearButton().hidden).toBe(false);
+});
+
+test('takes the tick off a car that is removed in the popup, also when it is put back', async () => {
+  asWorker();
+  store(four());
+  await openShortlist();
+  tick(1, 2, 3);
+
+  removeButton(articles()[0]).click();
+  await vi.waitFor(() => expect(removedTitles()).toEqual(titlesOf([1])));
+
+  expect(said()).toBe('2 cars ticked');
+  expect(disabledOf([4])).toEqual([false]);
+  keptTicks([2, 3]);
+
+  removedButton().click();
+  putBackButton(removedArticles()[0]).click();
+  await vi.waitFor(() => expect(removedTitles()).toEqual([]));
+  expect(tickedOf([1, 2, 3])).toEqual([false, true, true]);
+});
+
+test.each<[string, Car[]]>([
+  ['removed elsewhere', [car(1, { removedByUser: true }), car(2)]],
+  ['gone', [car(1, { goneAt: now }), car(2)]],
+  ['deleted', [car(2)]],
+  ['not seen for 30 days', [car(1, { lastSeenAt: now - 30 * day }), car(2)]],
+])('takes the tick off a car that is %s', async (_, later) => {
+  store([car(1), car(2)]);
+  await openShortlist();
+  tick(1, 2);
+
+  store(later);
+  changed({ cars: {} }, 'local');
+  await vi.waitFor(() => expect(said()).toBe('1 car ticked'));
+  keptTicks([2]);
+
+  // And when it went while the popup was closed.
+  store([]);
+  await openShortlist();
+  expect(said()).toBe('');
+  expect(clearButton().hidden).toBe(true);
+  keptTicks([]);
+});
+
+test('keeps the tick of a car that becomes hidden', async () => {
+  store([car(1, { options: fullList('Panoramic roof', 'Tow bar') })], [picky]);
+  await openShortlist();
+  tick(1);
+
+  store([car(1, { options: fullList() })], [picky]);
+  changed({ cars: {} }, 'local');
+  await vi.waitFor(() => expect(hiddenTitles()).toEqual(titlesOf([1])));
+
+  expect(tickedOf([1])).toEqual([true]);
+  expect(said()).toBe('1 car ticked');
+});
+
+test("doesn't forget the ticks when the cars can't be read", async () => {
+  store([car(1)]);
+  await openShortlist();
+  tick(1);
+
+  get.mockRejectedValue(new Error('broken'));
+  await openShortlist();
+
+  keptTicks([1]);
+  expect(said()).toBe('');
+});
+
+test('keeps the focus on a tick box when the list is made again', async () => {
+  store(four());
+  await openShortlist();
+  tick(2);
+  tickBox(2).focus();
+
+  chooseOrder('price');
+
+  expect(document.activeElement).toBe(tickBox(2));
+});
+
+test("moves the focus to the screen's heading when the focused Clear goes", async () => {
+  store([car(1), car(2)]);
+  await openShortlist();
+  tick(1);
+  clearButton().focus();
+
+  store([car(2)]);
+  changed({ cars: {} }, 'local');
+
+  await vi.waitFor(() => expect(document.activeElement).toBe(byId('shortlist-heading')));
+});

@@ -8,7 +8,7 @@ import { fieldsOf, isText, readModels } from './stored.ts';
 const screens = ['shortlist', 'compare', 'setup'] as const;
 export const orders: readonly Order[] = ['best', 'price', 'mileage', 'newest', 'last-seen'];
 
-const mostTicked = 3;
+export const mostTicked = 3;
 const mostDrafts = 50;
 const longestDraft = 2_000;
 
