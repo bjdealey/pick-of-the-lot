@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pick of the Lot</title>
+    <link rel="stylesheet" href="./popup.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Pick of the Lot</h1>
+      <nav aria-label="Screens">
+        <button type="button" data-screen="shortlist" aria-current="page">Shortlist</button>
+        <button type="button" data-screen="setup">Setup</button>
+      </nav>
+    </header>
+    <main>
+      <!-- The shortlist. -->
+      <section id="shortlist" aria-labelledby="shortlist-heading">
+        <h2 id="shortlist-heading" tabindex="-1">Shortlist</h2>
+      </section>
+
+      <!-- The comparison, which is reached from the shortlist. -->
+      <section id="compare" aria-labelledby="compare-heading" hidden>
+        <h2 id="compare-heading" tabindex="-1">Compare</h2>
+      </section>
+
+      <!-- Setup. -->
+      <section id="setup" aria-labelledby="setup-heading" hidden>
+        <h2 id="setup-heading" tabindex="-1">Setup</h2>
+      </section>
+    </main>
+    <script type="module" src="./popup.ts"></script>
+  </body>
+</html>
