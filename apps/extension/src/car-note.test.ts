@@ -255,19 +255,42 @@ describe('noteCarPage', () => {
     expect(hosts()).toHaveLength(0);
   });
 
+  const couldNotSave = "Couldn't save what this page says. Try again.";
+  const failed = () => sendMessage.mockResolvedValue({ ok: false, error: 'storage' });
+
+  test('says in plain words that what the page says could not be saved', async () => {
+    failed();
+    await note();
+    expect(hosts()).toHaveLength(1);
+    expect(noteRoot().querySelector('section')!.getAttribute('aria-label')).toBe('Pick of the Lot');
+    expect(words()).toBe(couldNotSave);
+    expect(buttons()).toEqual(['Close']);
+  });
+
+  test('says nothing of a failed save for a page that was left before the worker answered', async () => {
+    let reply = () => {};
+    sendMessage.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          reply = () => done({ ok: false, error: 'storage' });
+        }),
+    );
+    const asked = noteCarPage(document, `/vehicle-details/${id}`);
+    await note('/used-cars');
+    reply();
+    await asked;
+    await vi.runAllTimersAsync();
+    expect(hosts()).toHaveLength(0);
+  });
+
   test.each<[string, () => void]>([
     ['a car of no saved model', () => answers({ kind: 'none' })],
-    ['a worker that could not save', () => failed()],
     ['an extension that was updated', () => gone()],
   ])('shows no note for %s', async (_, arrange) => {
     arrange();
     await note();
     expect(hosts()).toHaveLength(0);
   });
-
-  function failed(): void {
-    sendMessage.mockResolvedValue({ ok: false, error: 'storage' });
-  }
 
   function gone(): void {
     sendMessage.mockRejectedValue(new Error('Extension context invalidated.'));

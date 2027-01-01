@@ -4,6 +4,7 @@ import {
   parseModels,
   parseSettings,
   readSettings,
+  saveCarPage,
   saveModel,
   saveSettings,
 } from './stored.ts';
@@ -267,3 +268,50 @@ test('gives a new must-have none of a removed one’s fields', async () => {
   await saveModel({ ...x5, mustHaves: [added, more] });
   expect(set).toHaveBeenCalledWith({ models: [{ ...x5, mustHaves: [added, more] }] });
 });
+
+const now = Date.parse('2026-12-31T12:00:00Z');
+
+/** A stored car that was seen an hour ago, and the storage that it is in, which has no room for the cars. */
+function fullStorage(readTrouble: object): void {
+  const seen = { ...bare, lastSeenAt: now - 60 * 60 * 1000 };
+  get.mockResolvedValue({ models: [x5], cars: { [id]: seen }, readTrouble });
+  set.mockImplementation(async (items: object) => {
+    if ('cars' in items) throw new Error('QUOTA_BYTES quota exceeded');
+  });
+  const session = { get: vi.fn().mockResolvedValue({}), set: vi.fn() };
+  vi.stubGlobal('chrome', { storage: { local: { get, set }, session } });
+}
+
+test.each(['gone', 'not-used'] as const)(
+  'notes since when a car could not be saved, when its page says %s',
+  async (kind) => {
+    fullStorage({ carPagesSince: 5, later: 1 });
+    await expect(saveCarPage(id, { kind }, now)).rejects.toThrow('quota');
+    expect(set).toHaveBeenLastCalledWith({
+      readTrouble: { carPagesSince: 5, later: 1, savingSince: now },
+    });
+  },
+);
+
+test.each(['gone', 'not-used'] as const)(
+  'keeps when the saving trouble began, when a %s car cannot be saved either',
+  async (kind) => {
+    fullStorage({ savingSince: 7 });
+    await expect(saveCarPage(id, { kind }, now)).rejects.toThrow('quota');
+    expect(set).toHaveBeenLastCalledWith({ readTrouble: { savingSince: 7 } });
+  },
+);
+
+test.each(['gone', 'not-used'] as const)(
+  'ends a saving trouble when what a %s page says is saved',
+  async (kind) => {
+    fullStorage({ savingSince: 7, later: 1 });
+    set.mockReset();
+    await saveCarPage(id, { kind }, now);
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set.mock.calls[0]?.[0]).toMatchObject({
+      readTrouble: { savingSince: null, later: 1 },
+      cars: expect.any(Object),
+    });
+  },
+);

@@ -249,7 +249,7 @@ function storedEntry(stored: unknown, now: number): Record<string, unknown> {
 }
 
 /**
- * Writes the cars after a page has shown a car of a saved model, and with them what changed in `readTrouble`. A save
+ * Writes the cars after what a page showed has changed them, and with them what changed in `readTrouble`. A save
  * that works ends a saving trouble, and one that fails is noted with when the trouble began. Returns the stored cars.
  */
 async function writeSeenCars(
@@ -392,14 +392,14 @@ export async function saveCarPage(id: CarId, result: CarPageResult, now: number)
   if (result.kind === 'gone' && stored) {
     const changes = { lastSeenAt: now, goneAt: stored.goneAt ?? now };
     cars[id] = { ...entry, ...changes };
-    await writeCars(cars, {}, now);
+    await writeSeenCars(cars, {}, trouble, {}, now);
     return { models, car: { ...stored, ...changes } };
   }
   if (result.kind === 'not-used') {
     await noteNotUsed(id);
     if (Object.hasOwn(cars, id)) {
       delete cars[id];
-      await writeCars(cars, {}, now);
+      await writeSeenCars(cars, {}, trouble, {}, now);
     }
   }
   if (result.kind === 'unreadable' && since === null) {
