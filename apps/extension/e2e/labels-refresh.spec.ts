@@ -1,10 +1,14 @@
-import { expect, test } from './factory/extension.ts';
+import { expect, test, type Extension } from './factory/extension.ts';
 import { address } from './site.ts';
 
 const search = new URL('used-cars', address).href;
 const idOf = (digit: number) => '11111111-1111-4111-8111-111111111111'.replaceAll('1', `${digit}`);
 /** The car of the sample car page, and of the search's first card. */
 const car = new URL(`vehicle-details/${idOf(1)}`, address).href;
+
+type Page = Awaited<ReturnType<Extension['open']>>;
+/** The note on a car page, or the line on a page of cards. */
+const noteIn = (page: Page) => page.getByRole('region', { name: 'Pick of the Lot' });
 
 test('changes the labels in an open tab after a change in Settings or in another tab', async ({
   extension,
@@ -109,4 +113,79 @@ test('says on the shortlist when labels could not be worked out, until they can 
   await page.reload();
   await expect(page.getByRole('list', { name: 'Pick of the Lot' })).not.toHaveCount(0);
   await expect(trouble).toBeHidden();
+});
+
+test('says on the page that it could not check when the worker does not answer, until it does', async ({
+  extension,
+  page,
+  sample,
+}) => {
+  const settings = await extension.open('settings.html');
+  const form = settings.getByRole('form', { name: 'Add a model' });
+  await form.getByRole('combobox', { name: 'Make' }).fill('BMW');
+  await form.getByRole('combobox', { name: 'Model' }).fill('X5');
+  await form.getByRole('button', { name: 'Add model' }).click();
+  await expect(settings.getByRole('list', { name: 'Models' })).toContainText('BMW X5');
+  await settings.close();
+
+  // From here no message gets an answer, until the worker is started again: this answers first, with nothing.
+  const answerNothing = () =>
+    extension.context.serviceWorkers()[0]!.evaluate(() => {
+      chrome.runtime.onMessage.addListener((_message, _sender, sendResponse) => {
+        sendResponse(undefined);
+      });
+    });
+  await answerNothing();
+  await sample(search, 'search');
+  await sample(car, 'car');
+  await page.goto(search);
+  await expect(noteIn(page)).toContainText(
+    "Pick of the Lot couldn't check these cars. Reload the page to try again.",
+  );
+  await expect(page.getByRole('list', { name: 'Pick of the Lot' })).toHaveCount(0);
+
+  // A later change to the page is read, with the cards that got no answer, and the line goes.
+  await extension.restart();
+  await page
+    .locator(`article[data-vehicle-id="${idOf(4)}"]`)
+    .evaluate((element) => element.setAttribute('data-vehicle-price', '57000'));
+  await expect(page.getByRole('list', { name: 'Pick of the Lot' })).toHaveCount(1);
+  await expect(noteIn(page)).toHaveCount(0);
+
+  await answerNothing();
+  await page.goto(car);
+  await expect(noteIn(page)).toContainText(
+    "Pick of the Lot couldn't check this car. Reload the page to try again.",
+  );
+});
+
+test('stops without a word when the extension is updated with the page open', async ({
+  extension,
+  page,
+  sample,
+}) => {
+  const settings = await extension.open('settings.html');
+  const form = settings.getByRole('form', { name: 'Add a model' });
+  await form.getByRole('combobox', { name: 'Make' }).fill('BMW');
+  await form.getByRole('combobox', { name: 'Model' }).fill('X5');
+  await form.getByRole('button', { name: 'Add model' }).click();
+  await expect(settings.getByRole('list', { name: 'Models' })).toContainText('BMW X5');
+  await settings.close();
+  await sample(search, 'search');
+  await page.goto(search);
+  const labels = page.getByRole('list', { name: 'Pick of the Lot' });
+  await expect(labels).toHaveCount(1);
+
+  // As an update does: the content script in the open page is cut off from the extension.
+  await extension.context
+    .serviceWorkers()[0]!
+    .evaluate(() => void setTimeout(() => chrome.runtime.reload(), 100));
+  await page.waitForTimeout(2_000);
+  await page
+    .locator(`article[data-vehicle-id="${idOf(4)}"]`)
+    .evaluate((element) => element.setAttribute('data-vehicle-price', '57000'));
+
+  // Its next message can't be sent, so it takes its labels off and says nothing.
+  await expect(labels).toHaveCount(0);
+  await expect(noteIn(page)).toHaveCount(0);
 });

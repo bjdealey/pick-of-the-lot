@@ -6,35 +6,12 @@ import {
   type CarId,
   type CarPageNote,
 } from '@pick-of-the-lot/shared';
+import { contextGone, removeNote, showNote } from './note.ts';
 
-// A car page: its data block is read and sent to the worker, and a note says what came of it. The page is another
-// party's, so all that's added to it is one element. Its shadow root keeps the styles of each apart, and the note is
-// in the bottom left corner, under whatever of the site's is above the rest of the page.
+// A car page: its data block is read and sent to the worker, and a note says what came of it.
 
 /** The element that holds the note. */
 const noteTag = 'pick-of-the-lot-note';
-
-/** How long the note is in the page before its words, so that a screen reader says them as a change. */
-const wordsAfterMs = 100;
-
-// It has its own fill, so that its text is read on any page. The sizes are in em, since a page may set its own size
-// for rem.
-const styles = `
-  :host { all: initial !important; }
-  section {
-    position: fixed; bottom: 1em; left: 1em; z-index: 1000; box-sizing: border-box;
-    display: flex; align-items: start; gap: 0.75em;
-    max-width: min(24em, calc(100% - 2em)); max-height: 40vh; overflow: auto; padding: 0.75em;
-    border: 1px solid #595959; border-radius: 0.25em; background: #fff; color: #1a1a1a;
-    font: 0.875em/1.4 system-ui, sans-serif;
-  }
-  p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-  button {
-    font: inherit; padding: 0.25em 0.5em; border: 1px solid #595959; border-radius: 0.25em;
-    background: #fff; color: #1a1a1a; cursor: pointer;
-  }
-  button:focus-visible { outline: 2px solid #1a1a1a; outline-offset: 2px; }
-`;
 
 /** The id of the car whose page is at this path, or null when it isn't a car page's. */
 export function carIdOf(path: string): CarId | null {
@@ -81,46 +58,13 @@ function dataBlockOf(page: Document): unknown {
   }
 }
 
-const removeNote = (page: Document) => page.querySelector(noteTag)?.remove();
-
-function buttonOf(page: Document, words: string, press: () => void): HTMLButtonElement {
-  const button = page.createElement('button');
-  button.type = 'button';
-  button.textContent = words;
-  button.addEventListener('click', press);
-  return button;
-}
-
-/** Puts a note with these words in the page, which has none, with a Reload button if it asks for one. */
-function showNote(page: Document, words: string, asksForReload: boolean): void {
-  const style = page.createElement('style');
-  style.textContent = styles;
-  const box = page.createElement('section');
-  box.setAttribute('aria-label', productName);
-  const line = page.createElement('p');
-  line.setAttribute('role', 'status');
-  // A name of its own, which the page's styles for its elements don't match.
-  const host = page.createElement(noteTag);
-  const close = buttonOf(page, 'Close', () => host.remove());
-  close.setAttribute('aria-label', `Close the ${productName} note`);
-  box.append(line);
-  if (asksForReload) box.append(buttonOf(page, 'Reload', () => location.reload()));
-  box.append(close);
-  host.attachShadow({ mode: 'open' }).append(style, box);
-  // First, so that the keyboard and a screen reader come to it without going through the whole page.
-  page.body.prepend(host);
-  setTimeout(() => {
-    line.textContent = words;
-  }, wordsAfterMs);
-}
-
 /** How many pages have been noted, so that an answer about one that was left is dropped. */
 let noted = 0;
 
 /** On a car page, tells the worker what the data block says and shows the note that it answers with. */
 export async function noteCarPage(page: Document, path: string): Promise<void> {
   const turn = ++noted;
-  removeNote(page);
+  removeNote(page, noteTag);
   const id = carIdOf(path);
   if (!id) return;
   const result = parseCarPage(dataBlockOf(page), id);
@@ -128,14 +72,15 @@ export async function noteCarPage(page: Document, path: string): Promise<void> {
   try {
     answer = await chrome.runtime.sendMessage({ type: 'car-page-seen', id, result });
   } catch {
-    // The extension was updated while this page was open, so it stops without an error.
-    return;
+    // The worker didn't start or didn't answer, or the context is gone: told apart below.
+    answer = undefined;
   }
-  if (turn !== noted || !answer) return;
+  // The extension was updated while this page was open, so it stops without a message.
+  if (turn !== noted || (!answer && contextGone())) return;
   let words: string | null;
-  if (answer.ok) words = noteText(answer.value);
-  else words = answer.error === 'storage' ? couldNotSave : couldNotCheck;
-  if (words) showNote(page, words, answer.ok && answer.value.kind === 'reload');
+  if (answer?.ok) words = noteText(answer.value);
+  else words = answer?.error === 'storage' ? couldNotSave : couldNotCheck;
+  if (words) showNote(page, noteTag, words, answer?.ok && answer.value.kind === 'reload');
 }
 
 /** Notes the page that was loaded, and each car page that a move within the site then reaches. */
