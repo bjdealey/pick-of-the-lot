@@ -390,6 +390,10 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(await ring('header button:focus')).toBe('2px solid rgb(255, 255, 255) 2px');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
+    // The order comes first, then the model, and then what the list has.
+    expect(await ring('#shortlist select:focus')).toBe(`2px solid ${rgb(link)} 2px`);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
     expect(await ring('#shortlist button:focus')).toBe(`2px solid ${rgb(link)} 2px`);
   });
 }

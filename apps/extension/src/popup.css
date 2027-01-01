@@ -242,6 +242,27 @@ main {
   padding: calc(4 * var(--step));
 }
 
+/* The order and the model, side by side while there's room. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(2 * var(--step)) calc(4 * var(--step));
+  margin: calc(2 * var(--step)) 0;
+}
+
+.choices p {
+  display: flex;
+  align-items: center;
+  gap: calc(2 * var(--step));
+  max-width: 100%;
+  margin: 0;
+}
+
+/* A long name of a model is cut off in its box rather than widening the popup. */
+.choices select {
+  min-width: 0;
+}
+
 #status {
   margin: 0;
   font-weight: 700;

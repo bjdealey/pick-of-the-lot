@@ -19,6 +19,24 @@
       <!-- The shortlist. -->
       <section id="shortlist" aria-labelledby="shortlist-heading">
         <h2 id="shortlist-heading" tabindex="-1">Shortlist</h2>
+        <div class="choices">
+          <p>
+            <label for="order">Sort by</label>
+            <select id="order">
+              <option value="best">Best first</option>
+              <option value="price">Lowest price</option>
+              <option value="mileage">Lowest mileage</option>
+              <option value="newest">Newest</option>
+              <option value="last-seen">Last seen</option>
+            </select>
+          </p>
+          <p>
+            <label for="shortlist-model">Model</label>
+            <select id="shortlist-model">
+              <option value="">All models</option>
+            </select>
+          </p>
+        </div>
         <p id="status" role="status"></p>
         <ol id="cars" aria-label="Cars, best first"></ol>
       </section>
