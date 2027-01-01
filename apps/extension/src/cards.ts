@@ -9,6 +9,9 @@ export interface CardsRead {
   unreadable: number;
 }
 
+/** Each card in Sytner's results. */
+export const cardSelector = 'article[data-vehicle-id]';
+
 /** A car with fewer miles is taken as new. */
 const usedFromMiles = 100;
 
@@ -31,7 +34,8 @@ function priceOf(card: Element): number | null {
   return pounds > 0 && Number.isFinite(pounds) ? pounds : null;
 }
 
-function readCard(card: Element): SeenCar | 'new' | 'unreadable' {
+/** The used car on this card, or why there is none to read. */
+export function readCard(card: Element): SeenCar | 'new' | 'unreadable' {
   // First, so that a new car is never counted as unreadable.
   const mileage = milesOf(card);
   if (mileage !== null && mileage < usedFromMiles) return 'new';
@@ -62,7 +66,7 @@ function readCard(card: Element): SeenCar | 'new' | 'unreadable' {
 /** The used cars on the cards in a page, and how many cards couldn't be read. */
 export function readCards(page: ParentNode): CardsRead {
   const read: CardsRead = { cars: [], unreadable: 0 };
-  for (const card of page.querySelectorAll('article[data-vehicle-id]')) {
+  for (const card of page.querySelectorAll(cardSelector)) {
     const car = readCard(card);
     if (car === 'unreadable') read.unreadable += 1;
     else if (car !== 'new') read.cars.push(car);
