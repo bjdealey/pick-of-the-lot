@@ -39,6 +39,21 @@ export function parseSettings(stored: unknown): Settings {
   return normalMiles < heavyMiles ? { normalMiles, heavyMiles } : { ...defaultSettings };
 }
 
+/** A write that the browser refused, such as when the storage is full. */
+export class WriteError extends Error {}
+
+/** The one way that anything is written, so that a refused write is told apart from a fault of the extension's. */
+async function write(
+  items: Record<string, unknown>,
+  area: chrome.storage.StorageArea = chrome.storage.local,
+): Promise<void> {
+  try {
+    await area.set(items);
+  } catch (cause) {
+    throw new WriteError(`Storage refused a write: ${String(cause)}`, { cause });
+  }
+}
+
 export async function readSettings(): Promise<Settings> {
   const { settings } = await chrome.storage.local.get('settings');
   return parseSettings(settings);
@@ -47,7 +62,7 @@ export async function readSettings(): Promise<Settings> {
 /** For the worker, which does one write after another. */
 export async function saveSettings(settings: Settings): Promise<void> {
   const { settings: stored } = await chrome.storage.local.get('settings');
-  await chrome.storage.local.set({ settings: { ...fieldsOf(stored), ...settings } });
+  await write({ settings: { ...fieldsOf(stored), ...settings } });
 }
 
 const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
@@ -107,11 +122,12 @@ export async function readModels(): Promise<{ models: SavedModel[]; seen: SeenMo
 
 /** Since when there has been trouble that the shortlist tells of: each null when there is none. */
 function parseTrouble(stored: unknown) {
-  const { cardsSince, carPagesSince, savingSince } = fieldsOf(stored);
+  const { cardsSince, carPagesSince, savingSince, labelsSince } = fieldsOf(stored);
   const reading = [cardsSince, carPagesSince].filter(isFiniteNumber);
   return {
     unreadableSince: reading.length > 0 ? Math.min(...reading) : null,
     savingSince: timeOrNull(savingSince),
+    labelsSince: timeOrNull(labelsSince),
   };
 }
 
@@ -211,7 +227,7 @@ async function writeCars(
   // keptCars looks only at when each car was seen and how long it is as JSON.
   const kept = keptCars(Object.fromEntries(dated) as Record<CarId, Car>, now);
   // Rejects when the storage is full: https://developer.chrome.com/docs/extensions/reference/api/storage
-  await chrome.storage.local.set({ ...others, cars: kept });
+  await write({ ...others, cars: kept });
   return kept;
 }
 
@@ -268,9 +284,7 @@ async function writeSeenCars(
     return parseCars(await writeCars(cars, saved, now));
   } catch (error) {
     // This much smaller write may still work, so that the shortlist can say since when.
-    await chrome.storage.local.set({
-      readTrouble: { ...trouble, ...changes, savingSince: savingSince ?? now },
-    });
+    await write({ readTrouble: { ...trouble, ...changes, savingSince: savingSince ?? now } });
     throw error;
   }
 }
@@ -310,11 +324,24 @@ export async function saveCards(cards: SeenCar[], unreadable: number, now: numbe
   if (Object.keys(changes).length > 0) items.readTrouble = { ...trouble, ...changes };
 
   if (ids.size === 0) {
-    if (Object.keys(items).length > 0) await chrome.storage.local.set(items);
+    if (Object.keys(items).length > 0) await write(items);
     return { ids: [], models, cars: {} };
   }
   const kept = await writeSeenCars(cars, items, trouble, changes, now);
   return { ids: [...ids], models, cars: kept };
+}
+
+/**
+ * For the worker. Notes since when labels couldn't be worked out, which the shortlist tells of, or that they could be
+ * again.
+ */
+export async function noteLabels(worked: boolean, now: number): Promise<void> {
+  const { readTrouble } = await chrome.storage.local.get('readTrouble');
+  const trouble = fieldsOf(readTrouble);
+  const since = timeOrNull(trouble.labelsSince);
+  // Nothing new: none to end, or one whose beginning is noted already.
+  if (worked === (since === null)) return;
+  await write({ readTrouble: { ...trouble, labelsSince: worked ? null : now } });
 }
 
 /**
@@ -329,7 +356,7 @@ async function readNotUsed(): Promise<Set<unknown>> {
 
 async function noteNotUsed(id: CarId): Promise<void> {
   const notUsed = await readNotUsed();
-  await chrome.storage.session.set({ notUsed: [...notUsed.add(id)] });
+  await write({ notUsed: [...notUsed.add(id)] }, chrome.storage.session);
 }
 
 /**
@@ -381,7 +408,7 @@ export async function saveCarPage(id: CarId, result: CarPageResult, now: number)
     const items: Record<string, unknown> =
       since === null ? {} : { readTrouble: { ...trouble, ...changes } };
     if (!matchModel(result.car, models)) {
-      if (since !== null) await chrome.storage.local.set(items);
+      if (since !== null) await write(items);
       return nothing;
     }
     cars[id] = { ...entry, ...mergeCar(stored ?? undefined, result.car, now) };
@@ -403,7 +430,7 @@ export async function saveCarPage(id: CarId, result: CarPageResult, now: number)
     }
   }
   if (result.kind === 'unreadable' && since === null) {
-    await chrome.storage.local.set({ readTrouble: { ...trouble, carPagesSince: now } });
+    await write({ readTrouble: { ...trouble, carPagesSince: now } });
   }
   return nothing;
 }
@@ -452,7 +479,7 @@ export async function saveModel(model: SavedModel): Promise<boolean> {
     old !== undefined &&
     (asWords(old.make) !== asWords(model.make) || asWords(old.model) !== asWords(model.model));
   if (moved) await writeCars(carsOfModels(cars, parseModels(next)), { models: next }, Date.now());
-  else await chrome.storage.local.set({ models: next });
+  else await write({ models: next });
   return true;
 }
 

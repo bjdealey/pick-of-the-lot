@@ -73,3 +73,40 @@ test('changes the labels in an open tab after a change in Settings or in another
 
   await expect(page.locator('body[data-loaded-once]')).toHaveCount(1);
 });
+
+test('says on the shortlist when labels could not be worked out, until they can be', async ({
+  extension,
+  page,
+  sample,
+}) => {
+  const settings = await extension.open('settings.html');
+  const form = settings.getByRole('form', { name: 'Add a model' });
+  await form.getByRole('combobox', { name: 'Make' }).fill('BMW');
+  await form.getByRole('combobox', { name: 'Model' }).fill('X5');
+  await form.getByRole('button', { name: 'Add model' }).click();
+  await expect(settings.getByRole('list', { name: 'Models' })).toContainText('BMW X5');
+  await settings.close();
+
+  // From here the worker can't work labels out, until it is started again. It still saves the cars.
+  await extension.context.serviceWorkers()[0]!.evaluate(() => {
+    const local = chrome.storage.local;
+    const get = local.get.bind(local) as (keys: unknown) => Promise<object>;
+    local.get = (async (keys: unknown) => {
+      if (keys === 'settings') throw new Error('Made up.');
+      return get(keys);
+    }) as typeof local.get;
+  });
+  await sample(search, 'search');
+  await page.goto(search);
+  const shortlist = await extension.open('shortlist.html');
+  const trouble = shortlist.getByText(/^Couldn't work out labels for cars since /);
+  await expect(trouble).toBeVisible();
+  await expect(shortlist.getByRole('article')).not.toHaveCount(0);
+  await expect(shortlist.getByText(/^Couldn't save new cars since /)).toBeHidden();
+  await expect(page.getByRole('list', { name: 'Pick of the Lot' })).toHaveCount(0);
+
+  await extension.restart();
+  await page.reload();
+  await expect(page.getByRole('list', { name: 'Pick of the Lot' })).not.toHaveCount(0);
+  await expect(trouble).toBeHidden();
+});

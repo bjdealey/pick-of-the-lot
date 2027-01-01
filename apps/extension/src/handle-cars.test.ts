@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { Answer, SavedModel, SeenCar } from '@pick-of-the-lot/shared';
+import { rankCars, type Answer, type SavedModel, type SeenCar } from '@pick-of-the-lot/shared';
 import { onMessage } from './messages.ts';
+
+// The real one, which a test can make fail as a fault in it would.
+vi.mock('@pick-of-the-lot/shared', async (original) => {
+  const real = await original<typeof import('@pick-of-the-lot/shared')>();
+  return { ...real, rankCars: vi.fn(real.rankCars) };
+});
 
 const own = 'chrome-extension://ourid/';
 const page = { id: 'ourid', url: `${own}settings.html` };
@@ -562,4 +568,71 @@ test("takes set-removed only from the extension's own pages", async () => {
   store = { models: [x5], cars: byId(stored(1)) };
   expect(await send({ type: 'set-removed', id: uuid(1), removed: true }, content)).toEqual(invalid);
   expect(set).not.toHaveBeenCalled();
+});
+
+const unworked = { ok: false, error: 'failed' };
+
+/** Makes the next working out of labels throw, after the cars are saved. */
+const ranking = () =>
+  vi.mocked(rankCars).mockImplementationOnce(() => {
+    throw new TypeError('made up');
+  });
+const readingSettings = () => {
+  const real = get.getMockImplementation()!;
+  get.mockImplementation(async (keys) => {
+    if (keys !== 'settings') return real(keys);
+    get.mockImplementation(real);
+    throw new Error('made up');
+  });
+};
+
+test.each([
+  ['the ranking throws', ranking],
+  ['the settings cannot be read', readingSettings],
+])("answers 'failed' and notes since when, when %s after the save", async (_, fail) => {
+  store = { models: [x5], readTrouble: { carPagesSince: 5, later: 1 } };
+  fail();
+  expect(await seen([card(1)])).toEqual(unworked);
+  expect(carIds()).toEqual([uuid(1)]);
+  expect(store.readTrouble).toEqual({ carPagesSince: 5, later: 1, labelsSince: now });
+});
+
+test('notes since when labels could not be worked out, until a later read that can', async () => {
+  store.models = [x5];
+  ranking();
+  await seen([card(1)]);
+  vi.setSystemTime(now + day);
+  ranking();
+  await seen([card(1)]);
+  expect(store.readTrouble).toEqual({ labelsSince: now });
+
+  // No car of a saved model is on this page, so no labels were worked out.
+  expect(await seen([other('MINI', 'HATCH')])).toEqual(labelled({}));
+  expect(store.readTrouble).toEqual({ labelsSince: now });
+
+  expect((await seen([card(1)])).ok).toBe(true);
+  expect(store.readTrouble).toEqual({ labelsSince: null });
+});
+
+test('notes the same of cards that are sent again, and clears it with them', async () => {
+  store = { models: [x5], cars: byId(stored(1)) };
+  ranking();
+  expect(await seenAgain([card(1)])).toEqual(unworked);
+  expect(store.readTrouble).toEqual({ labelsSince: now });
+
+  expect((await seenAgain([card(1)])).ok).toBe(true);
+  expect(store.readTrouble).toEqual({ labelsSince: null });
+});
+
+test('writes nothing of labels when they can be worked out', async () => {
+  store.models = [x5];
+  await seen([card(1)]);
+  expect(store).not.toHaveProperty('readTrouble');
+});
+
+test('notes no trouble with labels when it is the save that fails', async () => {
+  store.models = [x5];
+  set.mockImplementation(full);
+  expect(await seen([card(1)])).toEqual(failed);
+  expect(store.readTrouble).toEqual({ savingSince: now });
 });

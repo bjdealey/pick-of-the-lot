@@ -68,6 +68,7 @@ export async function setUp(page: Document): Promise<void> {
   const noCars = find<HTMLElement>(page, '#no-cars');
   const unreadable = find<HTMLElement>(page, '#unreadable');
   const unsaved = find<HTMLElement>(page, '#unsaved');
+  const unlabelled = find<HTMLElement>(page, '#unlabelled');
 
   let models: SavedModel[] = [];
   let ranked: Ranked[] = [];
@@ -231,12 +232,8 @@ export async function setUp(page: Document): Promise<void> {
     try {
       const stored = await readShortlist();
       if (mine !== latest) return;
-      const now = Date.now();
-      const all = Object.values(stored.cars);
-      const onPage = all.filter((car) => isShown(car, now));
-      models = stored.models;
-      ranked = rankCars(onPage, models, all, stored.settings, now);
-      const { unreadableSince, savingSince } = stored.trouble;
+      // The troubles first: what is wrong with the labels may stop the ranking too.
+      const { unreadableSince, savingSince, labelsSince } = stored.trouble;
       tell(
         unreadable,
         unreadableSince === null
@@ -247,6 +244,17 @@ export async function setUp(page: Document): Promise<void> {
         unsaved,
         savingSince === null ? '' : `Couldn't save new cars since ${dateOf(savingSince)}`,
       );
+      tell(
+        unlabelled,
+        labelsSince === null
+          ? ''
+          : `Couldn't work out labels for cars since ${dateOf(labelsSince)}`,
+      );
+      const now = Date.now();
+      const all = Object.values(stored.cars);
+      const onPage = all.filter((car) => isShown(car, now));
+      models = stored.models;
+      ranked = rankCars(onPage, models, all, stored.settings, now);
     } catch {
       if (mine === latest) {
         status.textContent = "Your cars couldn't be read. Reload this page to try again.";

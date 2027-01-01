@@ -165,3 +165,29 @@ test("says when what a car page says couldn't be saved, here and on the shortlis
   await expect(noteIn(page).getByRole('status')).toHaveText('This car is no longer for sale.');
   await expect(trouble).toBeHidden();
 });
+
+test('says in plain words when something else went wrong with a car page', async ({
+  extension,
+  page,
+  sample,
+}) => {
+  await follow(extension, 'BMW', 'X5');
+  // From here the worker can't read what is stored for a car page, until it is started again.
+  await extension.context.serviceWorkers()[0]!.evaluate(() => {
+    const local = chrome.storage.local;
+    const get = local.get.bind(local) as (keys: unknown) => Promise<object>;
+    local.get = (async (keys: unknown) => {
+      if (Array.isArray(keys) && keys.includes('readTrouble')) throw new Error('Made up.');
+      return get(keys);
+    }) as typeof local.get;
+  });
+  await sample(car, 'car');
+  await page.goto(car);
+  await expect(noteIn(page).getByRole('status')).toHaveText(
+    "Pick of the Lot couldn't check this car. Reload the page to try again.",
+  );
+
+  await extension.restart();
+  await page.reload();
+  await expect(noteIn(page).getByRole('status')).toHaveText('16 options read.');
+});

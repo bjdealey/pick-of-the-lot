@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { Answer, SavedModel, SeenCar } from '@pick-of-the-lot/shared';
+import { judge, type Answer, type SavedModel, type SeenCar } from '@pick-of-the-lot/shared';
 import { onMessage } from './messages.ts';
+
+// The real one, which a test can make fail as a fault in it would.
+vi.mock('@pick-of-the-lot/shared', async (original) => {
+  const real = await original<typeof import('@pick-of-the-lot/shared')>();
+  return { ...real, judge: vi.fn(real.judge) };
+});
 
 const own = 'chrome-extension://ourid/';
 const page = { id: 'ourid', url: `${own}settings.html` };
@@ -351,4 +357,17 @@ test('takes car-page-seen only from a tab on the site', async () => {
   const message = { type: 'car-page-seen', id: uuid(1), result: read() };
   expect(await send(message, page)).toEqual(invalid);
   expect(set).not.toHaveBeenCalled();
+});
+
+test("answers 'failed', not 'storage', when the note cannot be worked out after the save", async () => {
+  store.models = [x5];
+  vi.mocked(judge).mockImplementationOnce(() => {
+    throw new TypeError('made up');
+  });
+  expect(await seen({ kind: 'car', car: car({ options: lines }) })).toEqual({
+    ok: false,
+    error: 'failed',
+  });
+  expect(Object.keys(store.cars as object)).toEqual([uuid(1)]);
+  expect(store).not.toHaveProperty('readTrouble');
 });

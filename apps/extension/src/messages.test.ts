@@ -175,13 +175,13 @@ test('puts writes of different messages in one line', async () => {
 });
 
 test.each([
-  ['reading', get],
-  ['writing', set],
-])("answers 'storage' when %s fails, and does the next write", async (_, call) => {
+  ['reading', get, 'failed'],
+  ['writing', set, 'storage'],
+])('answers for what failed when %s fails, and does the next write', async (_, call, error) => {
   call.mockRejectedValueOnce(new Error('full'));
   const failed = send(save);
   const next = send(save);
-  expect(await failed).toEqual({ ok: false, error: 'storage' });
+  expect(await failed).toEqual({ ok: false, error });
   expect(await next).toEqual(done);
   expect(store.settings).toEqual(save.settings);
 });
