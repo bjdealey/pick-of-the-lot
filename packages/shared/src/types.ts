@@ -85,6 +85,11 @@ export interface Verdicts {
 
 export type MustHaveState = 'listed' | 'missing' | 'not-listed' | 'unread';
 
+/** The table that compares two or three cars. */
+export interface Comparison {
+  rows: { name: string; cells: { words: string; best: boolean }[] }[]; // a cell for each car, in the order given
+}
+
 export interface Judgement {
   score: number; // 0 to 100, not rounded
   read: boolean; // its car page has been read
