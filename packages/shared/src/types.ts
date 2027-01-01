@@ -110,7 +110,7 @@ export interface Judgement {
 /** What the note on a car page says, which the worker answers to `car-page-seen`. */
 export type CarPageNote =
   | { kind: 'none' } // no saved model matches, or the car isn't a used one
-  | { kind: 'read'; options: number; missing: string[]; notListed: string[] }
+  | { kind: 'read'; options: number; missing: string[]; notListed: string[]; verdicts: Verdicts }
   | { kind: 'reload' } // other-page, and there are saved models
   | { kind: 'gone' }
   | { kind: 'unreadable' };

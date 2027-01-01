@@ -391,7 +391,8 @@ export async function addCards(cards: SeenCar[], now: number) {
 /**
  * For the worker, with what the car page of this id said. A good read is stored when a saved model matches it. A gone
  * car that is stored is marked so, and one that isn't a used car is deleted. Notes since when car pages couldn't be
- * read. Returns the saved models, and the car as it is then stored: null when what the page said was stored for none.
+ * read. Returns the saved models, the car as it is then stored, and with it all the cars then stored: when what the
+ * page said was stored for no car, null and none.
  */
 export async function saveCarPage(id: CarId, result: CarPageResult, now: number) {
   const found = await chrome.storage.local.get(['models', 'cars', 'readTrouble']);
@@ -401,7 +402,7 @@ export async function saveCarPage(id: CarId, result: CarPageResult, now: number)
   const since = timeOrNull(trouble.carPagesSince);
   const entry = storedEntry(cars[id], now);
   const stored = parseCar(id, entry);
-  const nothing = { models, car: null };
+  const nothing = { models, car: null, cars: {} };
 
   if (result.kind === 'car') {
     const changes = since === null ? {} : { carPagesSince: null };
@@ -413,14 +414,14 @@ export async function saveCarPage(id: CarId, result: CarPageResult, now: number)
     }
     cars[id] = { ...entry, ...mergeCar(stored ?? undefined, result.car, now) };
     const kept = await writeSeenCars(cars, items, trouble, changes, now);
-    return { models, car: kept[id] ?? null };
+    return { models, car: kept[id] ?? null, cars: kept };
   }
 
   if (result.kind === 'gone' && stored) {
     const changes = { lastSeenAt: now, goneAt: stored.goneAt ?? now };
     cars[id] = { ...entry, ...changes };
-    await writeSeenCars(cars, {}, trouble, {}, now);
-    return { models, car: { ...stored, ...changes } };
+    const kept = await writeSeenCars(cars, {}, trouble, {}, now);
+    return { models, car: { ...stored, ...changes }, cars: kept };
   }
   if (result.kind === 'not-used') {
     await noteNotUsed(id);
