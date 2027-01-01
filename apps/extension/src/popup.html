@@ -29,6 +29,38 @@
       <!-- Setup. -->
       <section id="setup" aria-labelledby="setup-heading" hidden>
         <h2 id="setup-heading" tabindex="-1">Setup</h2>
+        <!-- novalidate: the script says why a number can't be saved, in text tied to its field. -->
+        <form id="mileage" class="panel" novalidate aria-labelledby="mileage-heading">
+          <h3 id="mileage-heading">Mileage</h3>
+          <p>
+            <label for="normal-miles">Normal miles a year</label>
+            <input
+              type="number"
+              id="normal-miles"
+              min="1000"
+              max="50000"
+              aria-describedby="normal-miles-why"
+              disabled
+            />
+          </p>
+          <p class="why" id="normal-miles-why"></p>
+          <p>
+            <label for="heavy-miles">Heavy miles a year</label>
+            <input
+              type="number"
+              id="heavy-miles"
+              min="1000"
+              max="50000"
+              aria-describedby="heavy-miles-why"
+              disabled
+            />
+          </p>
+          <p class="why" id="heavy-miles-why"></p>
+          <!-- Disabled until the saved numbers are filled in: loading them can't overwrite what was typed, and
+               Enter doesn't submit. -->
+          <button class="primary" disabled>Save</button>
+          <p role="status"></p>
+        </form>
       </section>
     </main>
     <script type="module" src="./popup.ts"></script>

@@ -36,11 +36,11 @@ test('has the name, and the two buttons, in its header', () => {
   ]);
 });
 
-test('has three screens, each with only its heading', () => {
+test('has three screens, each under its heading, and Setup with the mileage form', () => {
   const screens = [...document.querySelectorAll('main > section')];
   expect(screens.map((screen) => screen.id)).toEqual(['shortlist', 'compare', 'setup']);
-  expect(screens.map((screen) => screen.children.length)).toEqual([1, 1, 1]);
-  expect(screens.map((screen) => screen.textContent.trim())).toEqual([
+  expect(screens.map((screen) => screen.children.length)).toEqual([1, 1, 2]);
+  expect(screens.map((screen) => screen.querySelector('h2')!.textContent.trim())).toEqual([
     'Shortlist',
     'Compare',
     'Setup',

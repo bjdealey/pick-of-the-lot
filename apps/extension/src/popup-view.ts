@@ -122,3 +122,30 @@ export function keeperOf(opened: PopupView): (change: ViewChange) => void {
     void write(view);
   };
 }
+
+/** The text in Setup that isn't saved yet, by the field's name. */
+export interface Drafts {
+  get(name: string): string | undefined;
+  keep(name: string, text: string): void;
+  /** For what is saved or cancelled. */
+  drop(name: string): void;
+}
+
+/**
+ * The drafts of the view that the popup opened with. Every form of Setup shares the one, since each change is
+ * written with all of them.
+ */
+export function draftsOf(opened: PopupView, keep: (change: ViewChange) => void): Drafts {
+  const drafts = new Map(Object.entries(opened.setup.drafts));
+  const write = () => keep({ setup: { drafts: Object.fromEntries(drafts) } });
+  return {
+    get: (name) => drafts.get(name),
+    keep(name, text) {
+      drafts.set(name, text);
+      write();
+    },
+    drop(name) {
+      if (drafts.delete(name)) write();
+    },
+  };
+}

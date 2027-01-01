@@ -253,3 +253,32 @@ main {
 #setup {
   padding: calc(4 * var(--step));
 }
+
+/* A white panel with a thin line around it, for each form. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(2 * var(--step));
+  margin-top: calc(4 * var(--step));
+  padding: calc(4 * var(--step));
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+}
+
+.panel p {
+  margin: 0;
+}
+
+.panel label {
+  display: block;
+}
+
+/* Why a field can't be saved. Empty, it takes no room. */
+.why {
+  font-weight: 700;
+}
+
+.why:empty {
+  display: none;
+}
