@@ -5,7 +5,7 @@ import { setUp as setUpMileage } from './settings-form.ts';
 
 const popup = await openPopup(document);
 await Promise.all([
-  setUpShortlist(document),
+  setUpShortlist(document, popup),
   setUpModels(document, popup),
   setUpMileage(document, popup.drafts),
 ]);

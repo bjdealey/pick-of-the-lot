@@ -345,6 +345,11 @@ test('scrolls nothing sideways from 380 wide, also with long names without a spa
   ]);
   await expect(titles(page)).toHaveText([`${names.make} ${names.model} ${word('V')}`]);
   await expect(rows(page).getByText(`Missing: ${word('T')}`)).toBeVisible();
+  // Open, so that what it opens for is measured too.
+  await rows(page)
+    .getByRole('button', { name: /^Details of/ })
+    .click();
+  await expect(rows(page).getByRole('list', { name: 'Must-haves' })).toBeVisible();
 
   for (const width of [380, 500, 700, 701, 760, 1200]) {
     await page.setViewportSize({ width, height: 560 });
@@ -412,4 +417,77 @@ test('shows the first row within 1 second of opening with 1,000 stored cars', as
   expect(milliseconds).toBeLessThan(1_000);
   // All of them are listed, and not only the first.
   await expect(page.locator('#cars > li')).toHaveCount(1_000);
+});
+
+const detailsOf = (page: Page, n: number) =>
+  rows(page).getByRole('button', { name: `Details of BMW X5 ESTATE Car ${n}` });
+
+test('opens rows for the full reasons, and brings them back when the popup opens again @smoke', async ({
+  extension,
+}) => {
+  const page = await openShortlist(extension);
+  await saveCars(extension, cars());
+  await expect(titles(page)).toHaveCount(4);
+
+  for (const n of [1, 2, 3, 4]) {
+    const button = detailsOf(page, n);
+    await expect(button).toHaveText('Details');
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(32);
+  }
+  await expect(rowOf(page, 1)).not.toContainText('Last seen');
+
+  // By keyboard, and more than one at a time.
+  await detailsOf(page, 2).press('Enter');
+  await detailsOf(page, 3).press('Space');
+  await detailsOf(page, 4).click();
+  await expect(detailsOf(page, 1)).toHaveAttribute('aria-expanded', 'false');
+
+  const opened = rowOf(page, 2);
+  await expect(detailsOf(page, 2)).toHaveAttribute('aria-expanded', 'true');
+  await expect(opened.getByRole('list', { name: 'Reasons' }).getByRole('listitem')).toHaveText([
+    'About 19,000 miles a year: heavy',
+    /^About £[\d,]+ more than \d+ similar cars( of any version)?$/,
+  ]);
+  const seen = new Date(Date.now() - 8 * day - 1_000).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  await expect(opened.getByText(`Last seen: ${seen}`)).toBeVisible();
+
+  const mustHaves = (n: number) =>
+    rowOf(page, n).getByRole('list', { name: 'Must-haves' }).getByRole('listitem');
+  await expect(mustHaves(3)).toHaveText(['Missing: Tow bar']);
+  await expect(mustHaves(4)).toHaveText(['Not read yet: Tow bar']);
+  await expect(
+    rowOf(page, 4).getByText('Options not read yet. Open the car to check.'),
+  ).toBeVisible();
+
+  // Nothing of an open row is past the side of the popup, wide or stacked.
+  for (const width of [760, 380]) {
+    await page.setViewportSize({ width, height: 560 });
+    const sideways = await page
+      .locator('main')
+      .evaluate((main) => main.scrollWidth - main.clientWidth);
+    expect(sideways, `at ${width}`).toBe(0);
+  }
+
+  // Closed as the popup is, one car has gone by the time that it opens again.
+  await page.close();
+  await saveCars(extension, [
+    ...cars().filter((each) => each.id !== idOf(3)),
+    car(3, { goneAt: Date.now() }),
+  ]);
+  const again = await extension.open('popup.html');
+  await expect(titles(again)).toHaveCount(3);
+  await expect(detailsOf(again, 1)).toHaveAttribute('aria-expanded', 'false');
+  for (const n of [2, 4]) {
+    await expect(detailsOf(again, n)).toHaveAttribute('aria-expanded', 'true');
+    await expect(rowOf(again, n)).toContainText('Last seen:');
+  }
+
+  await detailsOf(again, 2).click();
+  await expect(detailsOf(again, 2)).toHaveAttribute('aria-expanded', 'false');
+  await expect(rowOf(again, 2)).not.toContainText('Last seen');
 });

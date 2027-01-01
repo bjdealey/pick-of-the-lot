@@ -1,22 +1,31 @@
 import {
+  mileageReason,
+  notListedReason,
+  priceReason,
   rankCars,
   seenLately,
+  unreadReason,
   verdictsFor,
   type Car,
+  type MustHaveState,
   type Ranked,
   type Tone,
   type Verdicts,
 } from '@pick-of-the-lot/shared';
 import { giveTone } from './looks.ts';
 import { find, maker } from './page.ts';
+import type { OpenedPopup } from './popup-view.ts';
 import { readShortlist } from './stored.ts';
 
-// The popup's Shortlist: a row for each car of the saved models, best first.
+// The popup's Shortlist: a row for each car of the saved models, best first. Each opens for the full reasons.
 
 /** A car page's address is this and its id, which the reading of storage has checked. */
 const carPages = 'https://www.sytner.co.uk/vehicle-details/';
 
 const inFigures = (n: number) => n.toLocaleString('en-GB');
+
+const dateOf = (at: number) =>
+  new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
 const dayMs = 24 * 60 * 60 * 1000;
 
@@ -24,6 +33,14 @@ const dayMs = 24 * 60 * 60 * 1000;
 const maySoldAfterDays = 7;
 
 const nameOf = ({ make, model, variant }: Car) => [make, model, variant].filter(Boolean).join(' ');
+
+/** What an open row says of a must-have, by what is known of it. */
+const knownOf: Record<MustHaveState, (name: string) => string> = {
+  listed: (name) => `Listed: ${name}`,
+  missing: (name) => `Missing: ${name}`,
+  'not-listed': notListedReason,
+  unread: (name) => `Not read yet: ${name}`,
+};
 
 /** What else holds of a car, in words. */
 function notesOf(car: Car, now: number): string[] {
@@ -39,16 +56,18 @@ function notesOf(car: Car, now: number): string[] {
 const isListed = (car: Car, now: number) =>
   car.goneAt === null && !car.removedByUser && seenLately(car.lastSeenAt, now);
 
-/** Fills the popup's Shortlist in from what is stored, and keeps it so. */
-export async function setUp(page: Document): Promise<void> {
+/** Fills the popup's Shortlist in from what is stored, and keeps it so. Which rows are open is kept too. */
+export async function setUp(page: Document, { view, keep }: OpenedPopup): Promise<void> {
   const heading = find<HTMLElement>(page, '#shortlist-heading');
   const status = find(page, '#status');
   const list = find<HTMLOListElement>(page, '#cars');
 
   /** The number of the newest read. An older one that ends after it is out of date. */
   let latest = 0;
+  /** The cars whose rows are open. */
+  const open = new Set(view.openCars);
 
-  const { element } = maker(page);
+  const { element, action } = maker(page);
 
   /** An element with a class, which says what it's about. Text is put in as text: much of it comes from Sytner. */
   function part<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, name: string, text = '') {
@@ -96,7 +115,65 @@ export async function setUp(page: Document): Promise<void> {
     return box('name', title, under);
   }
 
-  function row({ car, judgement }: Ranked, now: number): HTMLLIElement {
+  /** A list of these words, which a screen reader hears the name of. */
+  function named(name: string, lines: string[]) {
+    const made = element('ul');
+    made.setAttribute('aria-label', name);
+    made.append(...lines.map((line) => element('li', line)));
+    return made;
+  }
+
+  /** All that is known of a car and why it has its score, for its row when that is open. */
+  function detailsOf({ car, judgement }: Ranked): HTMLDivElement {
+    const { mileage, price, mustHaves } = judgement;
+    const made = box(
+      'details',
+      named('Reasons', [mileageReason(mileage), priceReason(price)]),
+      ...(mustHaves.some(({ state }) => state === 'unread')
+        ? [part('p', 'unread', unreadReason)]
+        : []),
+      ...(mustHaves.length > 0
+        ? [
+            named(
+              'Must-haves',
+              mustHaves.map(({ name, state }) => knownOf[state](name)),
+            ),
+          ]
+        : []),
+      part('p', 'last-seen', `Last seen: ${dateOf(car.lastSeenAt)}`),
+    );
+    made.id = `details-${car.id}`;
+    return made;
+  }
+
+  /** Puts the row's button at the end of its article, and what it opens after it while the car is open. */
+  function addDetails(article: HTMLElement, ranked: Ranked): void {
+    const { id } = ranked.car;
+    const button = action('details', 'Details', `Details of ${nameOf(ranked.car)}`);
+    button.className = 'details-button';
+    article.append(button);
+
+    let details: HTMLDivElement | undefined;
+    function showOrNot(): void {
+      details?.remove();
+      details = open.has(id) ? detailsOf(ranked) : undefined;
+      button.setAttribute('aria-expanded', String(details !== undefined));
+      if (details) {
+        button.setAttribute('aria-controls', details.id);
+        article.append(details);
+      } else button.removeAttribute('aria-controls');
+    }
+
+    button.addEventListener('click', () => {
+      if (!open.delete(id)) open.add(id);
+      keep({ openCars: [...open] });
+      showOrNot();
+    });
+    showOrNot();
+  }
+
+  function row(ranked: Ranked, now: number): HTMLLIElement {
+    const { car, judgement } = ranked;
     const verdicts = verdictsFor(judgement);
     const { price, mileage, mustHaves } = verdicts;
     const miles = car.mileage === null ? 'Mileage not listed' : `${inFigures(car.mileage)} miles`;
@@ -125,6 +202,7 @@ export async function setUp(page: Document): Promise<void> {
     );
     const notes = notesOf(car, now).map((note) => part('p', 'note', note));
     if (notes.length > 0) article.append(box('notes', ...notes));
+    addDetails(article, ranked);
 
     const item = element('li');
     item.dataset.id = car.id;
@@ -132,15 +210,27 @@ export async function setUp(page: Document): Promise<void> {
     return item;
   }
 
+  /** A car that has gone is no longer kept as open. */
+  function leaveOutGone(ranked: Ranked[]): void {
+    const here = new Set(ranked.map(({ car }) => car.id));
+    const gone = [...open].filter((id) => !here.has(id));
+    if (gone.length === 0) return;
+    for (const id of gone) open.delete(id);
+    keep({ openCars: [...open] });
+  }
+
   function showCars(ranked: Ranked[], now: number): void {
-    // The rows are made again, so the focus goes back to the same car.
+    // The rows are made again, so the focus goes back to the same car, and to its link or its button.
     const focused = page.activeElement?.closest<HTMLElement>('#cars > li')?.dataset.id;
+    const onButton = page.activeElement?.matches('button') ?? false;
+    leaveOutGone(ranked);
     // Best first, and those that lack a must-have after the others.
     const lacking = ranked.filter(({ judgement }) => judgement.hidden);
     const others = ranked.filter(({ judgement }) => !judgement.hidden);
     list.replaceChildren(...[...others, ...lacking].map((each) => row(each, now)));
     if (!focused) return;
-    const same = list.querySelector<HTMLElement>(`li[data-id="${focused}"] a`);
+    const within = onButton ? 'button' : 'a';
+    const same = list.querySelector<HTMLElement>(`li[data-id="${focused}"] ${within}`);
     (same ?? heading).focus();
   }
 
