@@ -10,9 +10,9 @@ import { find, maker, say, send } from './page.ts';
 import type { Drafts } from './popup-view.ts';
 import { isWording, readModels } from './stored.ts';
 
-// What adds must-haves to the open model in the popup's Setup: a button for each usual one, pressed or not, and a
-// field for any other, by its name. popup.html has the places for them. What is asked for is saved one after
-// another, each on top of what the one before it saved.
+// What adds must-haves to the open model in the popup's Setup, and takes them away: a button for each usual one,
+// pressed or not, and a field for any other, by its name. It also offers Undo after a removal. popup.html has the
+// places for them. What is asked for is saved one after another, each on top of what the one before it saved.
 
 const failed = "Couldn't save. Nothing was changed.";
 
@@ -24,6 +24,8 @@ export interface MustHavesSaving {
   drafts: Drafts;
   /** Runs this after the changes before it. */
   inTurn(change: () => Promise<void>): Promise<void>;
+  /** The saved models, as they were last read. */
+  saved(): SavedModel[];
   /** Reads what is stored, and shows it. False: it can't be read, and the popup says so. */
   refresh(): Promise<boolean>;
   /** Says it under the models. */
@@ -43,23 +45,53 @@ function named(name: string): MustHave {
   return { name, wordings: [name, ...others] };
 }
 
-/** Saves the model with or without this must-have, on top of what is stored now. False: it couldn't. */
-async function save(id: string, name: string, pressed: boolean): Promise<boolean> {
-  let saved: SavedModel | undefined;
-  try {
-    saved = (await readModels()).models.find((model) => model.id === id);
-  } catch {
-    return false;
-  }
-  // Removed since the press, or already as it's to be.
-  if (!saved || has(saved, name) === pressed) return true;
-  const mustHaves = pressed
-    ? [...saved.mustHaves, named(name)]
-    : saved.mustHaves.filter((mustHave) => !isNamed(name)(mustHave));
-  return send({ type: 'save-model', model: { ...saved, mustHaves } });
+/** A removal that can be undone: what was taken from which model and where, and the saved models as it left them. */
+interface Removal {
+  id: string;
+  mustHave: MustHave;
+  at: number;
+  left: string;
 }
 
-export function mustHavesPart(page: Document, models: MustHavesSaving) {
+/** The same for saved models in which nothing was changed. */
+const asLeft = (models: SavedModel[]) => JSON.stringify(models);
+
+/**
+ * Saves the model with or without this must-have, on top of what is stored now. With `back`, the one that was
+ * removed goes back to where it was. Resolves to what was taken away, if anything, or to null: it couldn't.
+ */
+async function save(
+  id: string,
+  name: string,
+  pressed: boolean,
+  back?: Removal,
+): Promise<{ taken?: Pick<Removal, 'mustHave' | 'at'> } | null> {
+  let models: SavedModel[];
+  try {
+    ({ models } = await readModels());
+  } catch {
+    return null;
+  }
+  const saved = models.find((model) => model.id === id);
+  // Removed since the press, already as it's to be, or changed since the removal that is to be undone.
+  if (!saved || has(saved, name) === pressed || (back && asLeft(models) !== back.left)) return {};
+  const at = saved.mustHaves.findIndex(isNamed(name));
+  let mustHaves: MustHave[];
+  if (!pressed) mustHaves = saved.mustHaves.filter((mustHave) => !isNamed(name)(mustHave));
+  else if (back) {
+    mustHaves = [...saved.mustHaves];
+    mustHaves.splice(back.at, 0, back.mustHave);
+  } else mustHaves = [...saved.mustHaves, named(name)];
+  if (!(await send({ type: 'save-model', model: { ...saved, mustHaves } }))) return null;
+  return pressed ? {} : { taken: { mustHave: saved.mustHaves[at]!, at } };
+}
+
+/** `focusOn` moves the focus to the open model's must-have of a name. */
+export function mustHavesPart(
+  page: Document,
+  models: MustHavesSaving,
+  focusOn: (name: string) => void,
+) {
   const { drafts } = models;
   const group = find(page, '#usual');
   const status = find(page, '#usual-status');
@@ -67,6 +99,8 @@ export function mustHavesPart(page: Document, models: MustHavesSaving) {
   const form = find<HTMLFormElement>(page, '#own-form');
   const field = find<HTMLInputElement>(page, '#own-name');
   const addButton = find<HTMLButtonElement>(page, '#own-add');
+  const removed = find(page, '#must-have-removed');
+  const undoButton = find<HTMLButtonElement>(page, '#undo-button');
   const { action } = maker(page);
 
   /** The open model. */
@@ -81,6 +115,10 @@ export function mustHavesPart(page: Document, models: MustHavesSaving) {
   const adding = new Set<string>();
   /** The button that the last single click, or the first of a double click, was on. */
   let first: HTMLButtonElement | undefined;
+  /** What can be undone, until the next change. It's held here alone, so it's gone when the popup closes. */
+  let removal: Removal | undefined;
+  /** Whether it's being undone. */
+  let undoing = false;
 
   /** Whether the model has it, or is about to. */
   const isPressed = (saved: SavedModel, name: string) =>
@@ -125,17 +163,25 @@ export function mustHavesPart(page: Document, models: MustHavesSaving) {
     const text = drafts.get(draftName(shown.id)) ?? '';
     // Only when it differs, so that the cursor stays where it is.
     if (field.value !== text) field.value = text;
+
+    const offered = removal?.id === shown.id ? removal : undefined;
+    const words = offered ? `Removed ${offered.mustHave.name}.` : '';
+    // Only when it differs, so that a screen reader doesn't hear it again.
+    if (removed.textContent !== words) removed.textContent = words;
+    // The button is about to go, and the focus mustn't go with it.
+    if (!offered && page.activeElement === undoButton) (field.disabled ? full : field).focus();
+    undoButton.hidden = !offered;
   }
 
   /**
    * Shows the change at once, and saves it in its turn. It goes back if it can't be saved. `saved` is told as
-   * soon as it is. Resolves to whether what was saved is shown.
+   * soon as it is. `back` is the removal that this undoes. Resolves to whether what was saved is shown.
    */
   async function change(
     model: SavedModel,
     name: string,
     pressed: boolean,
-    saved: () => void = () => {},
+    { saved = () => {}, back }: { saved?: () => void; back?: Removal } = {},
   ): Promise<boolean> {
     const { id } = model;
     const key = keyOf(id, name);
@@ -146,10 +192,12 @@ export function mustHavesPart(page: Document, models: MustHavesSaving) {
     render();
     let done = false;
     await models.inTurn(async () => {
-      if (await save(id, name, pressed)) {
+      const outcome = await save(id, name, pressed, back);
+      if (outcome) {
         saved();
         // What is stored is shown before this stops waiting, so that a button doesn't flicker.
         done = await models.refresh();
+        if (done && outcome.taken) removal = { id, ...outcome.taken, left: asLeft(models.saved()) };
       }
       // Another model may be open by now, or none.
       else if (shown?.id === id) status.textContent = failed;
@@ -161,6 +209,29 @@ export function mustHavesPart(page: Document, models: MustHavesSaving) {
     });
     return done;
   }
+
+  /** Puts back what was removed last, in its place. */
+  async function undo(): Promise<void> {
+    const model = shown;
+    const back = removal;
+    if (!model || !back || undoing) return;
+    undoing = true;
+    const done = await change(model, back.mustHave.name, true, { back });
+    undoing = false;
+    // It couldn't be saved: the offer stays, to be taken again.
+    if (!done) return;
+    if (removal === back) removal = undefined;
+    // The focus goes to what is back, unless it has been taken elsewhere.
+    const lost = page.activeElement === page.body || page.activeElement === undoButton;
+    if (lost && shown?.id === back.id) focusOn(back.mustHave.name);
+    render();
+  }
+
+  undoButton.addEventListener('click', (event) => {
+    // The second press of a double click, as on Remove: Undo may have come under the pointer.
+    if (event.detail > 1) return;
+    void undo();
+  });
 
   field.addEventListener('input', () => {
     if (!shown) return;
@@ -192,9 +263,11 @@ export function mustHavesPart(page: Document, models: MustHavesSaving) {
     }
     const inForm = form.contains(page.activeElement);
     adding.add(key);
-    const done = await change(model, name, true, () => {
-      // What was typed since then stays.
-      if (drafts.get(draftName(model.id)) === typed) drafts.drop(draftName(model.id));
+    const done = await change(model, name, true, {
+      saved: () => {
+        // What was typed since then stays.
+        if (drafts.get(draftName(model.id)) === typed) drafts.drop(draftName(model.id));
+      },
     });
     adding.delete(key);
     if (shown?.id !== model.id) return;
@@ -211,9 +284,16 @@ export function mustHavesPart(page: Document, models: MustHavesSaving) {
       status.textContent = '';
       say(field, '');
     }
+    // A change to what is saved ends the offer, wherever it was made. An undo ends it itself.
+    if (removal && !undoing && asLeft(models.saved()) !== removal.left) removal = undefined;
     shown = saved;
     render();
   }
 
-  return { show, isPressed };
+  /** Takes the must-have of this name from the open model. */
+  function remove(name: string): void {
+    if (shown && isPressed(shown, name)) void change(shown, name, false);
+  }
+
+  return { show, isPressed, remove };
 }

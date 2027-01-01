@@ -112,8 +112,17 @@
               <p class="why" id="own-name-why"></p>
               <button class="primary" id="own-add">Add must-have</button>
             </form>
-            <p id="usual-status" role="status"></p>
             <div id="open-must-haves"></div>
+            <!-- What was last done to the must-haves, and the way back from a removal. It stays in sight. -->
+            <div class="must-haves-said">
+              <p id="usual-status" role="status"></p>
+              <div class="removal">
+                <p id="must-have-removed" role="status"></p>
+                <button type="button" id="undo-button" aria-describedby="must-have-removed" hidden>
+                  Undo
+                </button>
+              </div>
+            </div>
             <p class="buttons" id="model-actions">
               <button type="button" id="edit-button">Edit</button>
               <button type="button" id="remove-button">Remove</button>
