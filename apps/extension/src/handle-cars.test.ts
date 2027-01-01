@@ -403,3 +403,74 @@ test('gives the same stored result for a message sent twice as once', async () =
   expect(await send()).toEqual(first);
   expect(store).toEqual(once);
 });
+
+const shortlist = { id: 'ourid', url: `${own}shortlist.html` };
+const setRemoved = (id: unknown, removed: unknown) =>
+  send({ type: 'set-removed', id, removed }, shortlist);
+const done = { ok: true, value: null };
+
+test('takes a car off the shortlist and puts it back, changing nothing else of it', async () => {
+  const before = stored(1, { options: lines, lastSeenAt: now - 2 * day, later: 1 });
+  const beside = stored(2, { later: 2 });
+  store = { models: [x5], cars: byId(before, beside) };
+
+  expect(await setRemoved(uuid(1), true)).toEqual(done);
+  expect(store.cars).toEqual(byId({ ...before, removedByUser: true }, beside));
+
+  expect(await setRemoved(uuid(1), false)).toEqual(done);
+  expect(store.cars).toEqual(byId(before, beside));
+});
+
+test.each([true, false])('gives the same result when set-removed %s is sent twice', async (to) => {
+  store = { models: [x5], cars: byId(stored(1, { removedByUser: !to })) };
+  expect(await setRemoved(uuid(1), to)).toEqual(done);
+  const once = structuredClone(store);
+  expect(await setRemoved(uuid(1), to)).toEqual(done);
+  expect(store).toEqual(once);
+});
+
+test('keeps a removed car removed when its card and its page are seen again', async () => {
+  store = { models: [x5], cars: byId(stored(1)) };
+  await setRemoved(uuid(1), true);
+
+  vi.setSystemTime(now + day);
+  await seen([card(1)]);
+  const page = { kind: 'car', car: card(1, { options: lines }) };
+  await send({ type: 'car-page-seen', id: uuid(1), result: page });
+
+  expect(store.cars).toEqual(
+    byId(
+      stored(1, { options: lines, lastSeenAt: now + day, readAt: now + day, removedByUser: true }),
+    ),
+  );
+});
+
+test.each<[string, unknown, unknown]>([
+  ['no id', undefined, true],
+  ['an id that is not a UUID', 'abc', true],
+  ['an id that is a name of every object', '__proto__', true],
+  ['the id of no stored car', uuid(2), true],
+  ['the id of a broken entry', uuid(3), true],
+  ['the id of a car unseen for 30 days', uuid(4), true],
+  ['no removed', uuid(1), undefined],
+  ['a removed that is text', uuid(1), 'true'],
+])("answers 'invalid' to set-removed with %s, and writes nothing", async (_, id, removed) => {
+  const broken = { ...stored(3), price: 'much' };
+  const old = stored(4, { lastSeenAt: now - 30 * day });
+  store = { models: [x5], cars: byId(stored(1), broken as never, old) };
+  expect(await setRemoved(id, removed)).toEqual(invalid);
+  expect(set).not.toHaveBeenCalled();
+});
+
+test('answers storage when a car cannot be removed, and changes nothing', async () => {
+  store = { models: [x5], cars: byId(stored(1)) };
+  set.mockRejectedValue(new Error('full'));
+  expect(await setRemoved(uuid(1), true)).toEqual(failed);
+  expect(store).toEqual({ models: [x5], cars: byId(stored(1)) });
+});
+
+test("takes set-removed only from the extension's own pages", async () => {
+  store = { models: [x5], cars: byId(stored(1)) };
+  expect(await send({ type: 'set-removed', id: uuid(1), removed: true }, content)).toEqual(invalid);
+  expect(set).not.toHaveBeenCalled();
+});

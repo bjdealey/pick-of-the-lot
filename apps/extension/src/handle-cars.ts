@@ -7,7 +7,16 @@ import {
   type SeenCar,
 } from '@pick-of-the-lot/shared';
 import type { Handlers } from './router.ts';
-import { fieldsOf, isMileage, isPrice, isText, isYear, readSettings, saveCards } from './stored.ts';
+import {
+  fieldsOf,
+  isMileage,
+  isPrice,
+  isText,
+  isYear,
+  readSettings,
+  saveCards,
+  setRemoved,
+} from './stored.ts';
 
 /** The most cars that one message may carry. */
 const mostCards = 100;
@@ -58,6 +67,14 @@ export const carHandlers: Handlers = {
       const cards = cars.map(checkCard);
       if (!cards.every((card) => card !== null)) return { ok: false, error: 'invalid' };
       return { ok: true, value: { labels: await takeCards(cards, unreadable) } };
+    },
+  },
+  'set-removed': {
+    from: 'page',
+    async handle({ id, removed }) {
+      const known =
+        isCarId(id) && typeof removed === 'boolean' && (await setRemoved(id, removed, Date.now()));
+      return known ? { ok: true, value: null } : { ok: false, error: 'invalid' };
     },
   },
 };

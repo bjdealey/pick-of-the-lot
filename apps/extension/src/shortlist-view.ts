@@ -7,7 +7,7 @@ import {
   type Ranked,
   type SavedModel,
 } from '@pick-of-the-lot/shared';
-import { find } from './page.ts';
+import { find, maker, send } from './page.ts';
 import { readShortlist } from './stored.ts';
 
 /** A car page's address is this and its id, which the reading of storage has checked. */
@@ -19,6 +19,8 @@ const dateOf = (at: number) =>
   new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
 const dayMs = 24 * 60 * 60 * 1000;
+
+const nameOf = ({ make, model, variant }: Car) => [make, model, variant].filter(Boolean).join(' ');
 
 /** After this many days without being seen, a car may well have been sold. */
 const maySoldAfterDays = 7;
@@ -36,9 +38,11 @@ function tell(paragraph: HTMLElement, text: string): void {
   paragraph.hidden = text === '';
 }
 
-/** Whether a stored car belongs on the list. One that doesn't may still be compared with on price. */
-const isListed = (car: Car, now: number) =>
-  car.goneAt === null && !car.removedByUser && seenLately(car.lastSeenAt, now);
+/**
+ * Whether a stored car belongs on the page: in the list, or with those that the user removed. One that doesn't may
+ * still be compared with on price.
+ */
+const isShown = (car: Car, now: number) => car.goneAt === null && seenLately(car.lastSeenAt, now);
 
 const factsOf = (car: Car): [string, string][] => [
   ['Year', car.year === null ? 'Not listed' : String(car.year)],
@@ -53,6 +57,9 @@ export async function setUp(page: Document): Promise<void> {
   const list = find<HTMLOListElement>(page, '#cars');
   const hiddenButton = find<HTMLButtonElement>(page, '#show-hidden');
   const hiddenList = find<HTMLOListElement>(page, '#hidden-cars');
+  const removedButton = find<HTMLButtonElement>(page, '#show-removed');
+  const removedList = find<HTMLOListElement>(page, '#removed-cars');
+  const removal = find(page, '#removal');
   const filter = find<HTMLSelectElement>(page, '#model');
   const status = find(page, '#status');
   const settingsButton = find<HTMLButtonElement>(page, '#open-settings');
@@ -66,6 +73,10 @@ export async function setUp(page: Document): Promise<void> {
   let ranked: Ranked[] = [];
   /** The number of the newest read. An older one that ends after it is out of date. */
   let latest = 0;
+  /** Whether a car is being removed or put back. */
+  let busy = false;
+
+  const { action } = maker(page);
 
   /** Everything is put in as text: much of it comes from Sytner's pages. */
   function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = '', name = '') {
@@ -78,7 +89,8 @@ export async function setUp(page: Document): Promise<void> {
   function item({ car, judgement }: Ranked): HTMLLIElement {
     const heading = element('h2');
     heading.id = `car-${car.id}`;
-    const link = element('a', [car.make, car.model, car.variant].filter(Boolean).join(' '));
+    const name = nameOf(car);
+    const link = element('a', name);
     link.href = `${carPages}${car.id}`;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
@@ -104,6 +116,10 @@ export async function setUp(page: Document): Promise<void> {
     reasons.setAttribute('aria-label', 'Reasons');
     reasons.append(...reasonsFor(judgement).map((reason) => element('li', reason)));
 
+    const button = car.removedByUser
+      ? action('put-back', 'Put back', `Put back ${name}`)
+      : action('remove', 'Remove', `Remove ${name}`);
+
     const article = element('article');
     article.setAttribute('aria-labelledby', heading.id);
     article.append(
@@ -112,6 +128,7 @@ export async function setUp(page: Document): Promise<void> {
       ...notes.flatMap((note) => (note ? [element('p', note, 'note')] : [])),
       facts,
       reasons,
+      button,
     );
 
     const row = element('li');
@@ -120,32 +137,73 @@ export async function setUp(page: Document): Promise<void> {
     return row;
   }
 
-  /** Whether the user has asked to see the hidden cars. The button keeps it, and tells a screen reader. */
-  const wantsHidden = () => hiddenButton.getAttribute('aria-expanded') === 'true';
+  /** Whether the user has asked to see a button's list. The button keeps it, and tells a screen reader. */
+  const isOpen = (button: HTMLButtonElement) => button.getAttribute('aria-expanded') === 'true';
+
+  const rowOf = (id: string) => page.querySelector(`li[data-id="${id}"]`);
+
+  /** Focuses a car's link or button. In a list that is shut it can't: the button that opens the list gets it. */
+  function focusCar(id: string, selector: 'a' | 'button'): void {
+    const row = rowOf(id);
+    const shut = row?.closest('ol[hidden]');
+    if (shut) (shut === hiddenList ? hiddenButton : removedButton).focus();
+    else row?.querySelector<HTMLElement>(selector)?.focus();
+  }
 
   function showCars(): void {
-    // The lists are made again, so the focus goes back to the same car.
+    // The lists are made again, so the focus goes back to the same car, and to its link or its button.
     const focused = page.activeElement?.closest('li[data-id]')?.getAttribute('data-id');
+    const onButton = page.activeElement?.matches('button') ?? false;
     const chosen = filter.value;
     const shown = chosen
       ? ranked.filter(({ car }) => matchModel(car, models)?.id === chosen)
       : ranked;
-    const hidden = shown.filter(({ judgement }) => judgement.hidden);
-    list.replaceChildren(...shown.filter(({ judgement }) => !judgement.hidden).map(item));
+    const removed = shown.filter(({ car }) => car.removedByUser);
+    const kept = shown.filter(({ car }) => !car.removedByUser);
+    const hidden = kept.filter(({ judgement }) => judgement.hidden);
+    list.replaceChildren(...kept.filter(({ judgement }) => !judgement.hidden).map(item));
     hiddenList.replaceChildren(...hidden.map(item));
+    removedList.replaceChildren(...removed.map(item));
     noModels.hidden = models.length > 0;
-    noCars.hidden = models.length === 0 || shown.length > 0;
+    noCars.hidden = models.length === 0 || kept.length > 0;
 
     const counted = `${inFigures(hidden.length)} ${hidden.length === 1 ? 'car' : 'cars'}`;
     hiddenButton.textContent = `${counted} hidden: missing a must-have`;
     hiddenButton.hidden = hidden.length === 0;
-    hiddenList.hidden = hidden.length === 0 || !wantsHidden();
+    hiddenList.hidden = hidden.length === 0 || !isOpen(hiddenButton);
+    removedButton.hidden = removed.length === 0;
+    removedList.hidden = removed.length === 0 || !isOpen(removedButton);
 
-    if (!focused) return;
-    const link = page.querySelector<HTMLAnchorElement>(`li[data-id="${focused}"] a`);
-    // A car that is now hidden, and not shown, can't have the focus: the button that shows it can.
-    if (link?.closest('[hidden]')) hiddenButton.focus();
-    else link?.focus();
+    if (focused) focusCar(focused, onButton ? 'button' : 'a');
+  }
+
+  /** Removes the car whose button was pressed, or puts it back, and moves the focus on. */
+  async function move(event: Event): Promise<void> {
+    const button = (event.target as Element).closest('button');
+    const row = button?.closest('li');
+    const car = ranked.find((each) => each.car.id === row?.dataset.id)?.car;
+    if (busy || !button || !row || !car) return;
+    const removed = button.dataset.action === 'remove';
+    const from = row.parentElement;
+    // Looked up before the list changes: the next car in it, or else the one before.
+    const near = (row.nextElementSibling ?? row.previousElementSibling)?.getAttribute('data-id');
+    removal.textContent = '';
+    busy = true;
+    const saved = await send({ type: 'set-removed', id: car.id, removed });
+    busy = false;
+    if (!saved) {
+      removal.textContent = "Couldn't save. Nothing was changed.";
+      return;
+    }
+    // Shown at once. Storage is read again when it says that it has changed.
+    for (const each of ranked) if (each.car.id === car.id) each.car.removedByUser = removed;
+    showCars();
+    removal.textContent = removed
+      ? `Removed ${nameOf(car)} from the shortlist.`
+      : `Put back ${nameOf(car)}.`;
+    if (near && rowOf(near)?.parentElement === from) focusCar(near, 'button');
+    else if (removed) removedButton.focus();
+    else focusCar(car.id, 'button');
   }
 
   /** The saved models to choose from. The choice stays, unless its model has gone. */
@@ -175,9 +233,9 @@ export async function setUp(page: Document): Promise<void> {
       if (mine !== latest) return;
       const now = Date.now();
       const all = Object.values(stored.cars);
-      const listed = all.filter((car) => isListed(car, now));
+      const onPage = all.filter((car) => isShown(car, now));
       models = stored.models;
-      ranked = rankCars(listed, models, all, stored.settings, now);
+      ranked = rankCars(onPage, models, all, stored.settings, now);
       const { unreadableSince, savingSince } = stored.trouble;
       tell(
         unreadable,
@@ -208,11 +266,19 @@ export async function setUp(page: Document): Promise<void> {
   settingsButton.addEventListener('click', openSettings);
   addModelButton.addEventListener('click', openSettings);
   filter.addEventListener('change', showCars);
-  hiddenButton.addEventListener('click', () => {
-    const show = !wantsHidden();
-    hiddenButton.setAttribute('aria-expanded', String(show));
-    hiddenList.hidden = !show;
-  });
+  for (const [button, its] of [
+    [hiddenButton, hiddenList],
+    [removedButton, removedList],
+  ] as const) {
+    button.addEventListener('click', () => {
+      const show = !isOpen(button);
+      button.setAttribute('aria-expanded', String(show));
+      its.hidden = !show;
+    });
+  }
+  for (const each of [list, hiddenList, removedList]) {
+    each.addEventListener('click', (event) => void move(event));
+  }
   // Such as a car that is seen while browsing, or a model that is changed in Settings.
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
