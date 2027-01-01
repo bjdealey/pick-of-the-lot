@@ -468,6 +468,63 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
+// The labels on Sytner's cards.
+
+/** The tone of each label that the cards get from what `storeForEveryTone` stores. */
+const toneOfWords: Record<string, 'good' | 'caution' | 'bad'> = {
+  'Not listed: Tow bar': 'caution',
+  'Open to check options': 'caution',
+  'Heavy miles': 'bad',
+  'Good price': 'good',
+  'Looks good': 'good',
+};
+
+/** The ink and fill of each tone, as "How it looks" in the spec has them for light. */
+const lookOfTone = {
+  good: ['rgb(11, 90, 47)', 'rgb(227, 245, 234)'],
+  caution: ['rgb(122, 74, 0)', 'rgb(255, 242, 214)'],
+  bad: ['rgb(156, 28, 28)', 'rgb(253, 231, 231)'],
+};
+
+/**
+ * Both cars of the search that are of the saved model have been read: one lists the must-have, and the list of the
+ * other is too short to say that it lacks it. The car of a second model costs much less than five like it.
+ */
+async function storeForEveryTone(page: Page): Promise<void> {
+  const other = { ...short, make: 'Audi', model: 'A4' };
+  const read = (options: string[]) => ({ options, readAt: Date.now() });
+  const cars = [
+    car(1, short, read(['Heated seats'])),
+    car(4, short, read(['Tow bar'])),
+    ...[5, 6, 7, 8, 9].map((digit) => car(digit, other, { year: 2024, mileage: 180_000 })),
+  ];
+  await store(page, {
+    models: [modelOf(short), { ...modelOf(other), id: 'second' }],
+    cars: Object.fromEntries(cars.map((each) => [each.id, each])),
+  });
+}
+
+/** What each strip looks like: its own colours, the product's name, its labels and the fonts of its text. */
+const stripLooks = (strips: Locator) =>
+  strips.evaluateAll((hosts) =>
+    hosts.map((host) => {
+      const inside = (selector: string) => [...host.shadowRoot!.querySelectorAll(selector)];
+      const coloursOf = (element: Element) => {
+        const { color, backgroundColor } = getComputedStyle(element);
+        return [color, backgroundColor];
+      };
+      const [strip] = inside('.strip');
+      const [name] = inside('.name');
+      return {
+        strip: coloursOf(strip!),
+        nameColours: coloursOf(name!),
+        name: { words: name!.textContent, size: getComputedStyle(name!).fontSize },
+        labels: inside('li').map((item) => ({ words: item.textContent, look: coloursOf(item) })),
+        fonts: inside('.name, li').map((element) => getComputedStyle(element).fontFamily),
+      };
+    }),
+  );
+
 // No meaning by colour alone.
 
 /** What is coloured apart from the page, and says nothing. A field or a button says what it is by its name. */
@@ -503,21 +560,44 @@ test('says in words whatever a colour might', async ({ extension, page, sample }
   for (const field of await invalid.all()) await expect(field).toHaveAccessibleDescription(/\S/);
   expect(await colourAlone(settings)).toEqual([]);
 
-  // Every label has words, and all of them look alike, so that no colour tells one from another.
-  await store(settings, { models: [modelOf({ ...short, make: 'BMW', model: 'X5' })] });
+  // On Sytner's pages a label's colour is that of its tone, and its words say what the colour does. What is stored
+  // here gives the cards of the sample search labels that are good, that ask for caution and that are bad.
+  await storeForEveryTone(settings);
   await sample(search, 'search');
   await page.goto(search);
-  const items = page.locator('pick-of-the-lot-labels li');
-  await expect(items.filter({ hasText: 'Heavy miles' })).not.toHaveCount(0);
-  const looks = await items.evaluateAll((found) =>
-    found.map((item) => {
-      const { color, backgroundColor, borderTopColor } = getComputedStyle(item);
-      return { words: item.textContent.trim(), look: [color, backgroundColor, borderTopColor] };
-    }),
-  );
-  expect(new Set(looks.map(({ words }) => words)).size).toBeGreaterThan(1);
-  for (const { words, look } of looks) {
-    expect(words).not.toBe('');
-    expect(look).toEqual(looks[0]!.look);
+  const strips = page.locator('pick-of-the-lot-labels');
+  const items = strips.locator('li');
+  const words = Object.keys(toneOfWords);
+  // The labels of the first card, of the second and of the last: each has words, before which a mark says nothing.
+  await expect(items).toHaveText([
+    'Not listed: Tow bar',
+    'Heavy miles',
+    'Heavy miles',
+    'Good price',
+    'Open to check options',
+    'Looks good',
+  ]);
+  await expect(strips.locator('li > svg[aria-hidden="true"]')).toHaveCount(6);
+  await expect(strips.getByRole('list', { name: 'Pick of the Lot' })).toHaveCount(3);
+
+  const light = await stripLooks(strips);
+  const labels = light.flatMap((strip) => strip.labels);
+  expect(new Set(labels.map((label) => label.words))).toEqual(new Set(words));
+  // Labels of one tone look alike, each in the fill and ink of its tone, and those of other tones differ.
+  for (const label of labels) {
+    expect(label.look, label.words).toEqual(lookOfTone[toneOfWords[label.words]!]);
   }
+  const tones = new Set(labels.map((label) => toneOfWords[label.words]));
+  expect(tones.size).toBe(3);
+  expect(new Set(labels.map((label) => label.look.join())).size).toBe(tones.size);
+  for (const { name, fonts } of light) {
+    expect(name).toEqual({ words: 'Pick of the Lot', size: '12px' });
+    expect(new Set(fonts)).toEqual(new Set(['Arial, sans-serif']));
+  }
+  await readable(strips, ['Pick of the Lot', ...words]);
+
+  // Sytner's pages are always light, so the strip is too.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  expect(await stripLooks(strips)).toEqual(light);
+  await readable(strips, ['Pick of the Lot', ...words]);
 });
