@@ -1,9 +1,11 @@
 import type { SavedModel } from '@pick-of-the-lot/shared';
 import { find, maker, say, send } from './page.ts';
+import { mustHavesPart, type MustHavesSaving } from './popup-must-haves.ts';
 import type { Drafts } from './popup-view.ts';
 
 // What is in the open model of the popup's Setup: its must-haves, the fields that give it another make and
-// model, and the question before it's removed. popup.html has it, and it's moved into the open model's row.
+// model, and the question before it's removed. popup.html has it, and it's moved into the open model's row. The
+// buttons of the usual must-haves are in popup-must-haves.ts.
 
 const fields = ['make', 'model'] as const;
 
@@ -13,16 +15,14 @@ const draftName = (field: (typeof fields)[number], id: string) => `edit-${field}
 const draftOfAModel = /^edit-(?:make|model):(.*)$/s;
 
 /** What the Models part does for its open one. */
-export interface ModelsPart {
+export interface ModelsPart extends MustHavesSaving {
   drafts: Drafts;
-  /** Does one change at a time. */
+  /** The saved model with this id, as it was last read. */
+  byId(id: string): SavedModel | undefined;
+  /** Does one change at a time, after the presses on must-haves before it. */
   alone(change: () => Promise<void>): Promise<void>;
   /** Whether a change is being made. */
   busy(): boolean;
-  /** Says it under the models. */
-  tell(words: string): void;
-  /** Reads what is stored, and shows it. False: it can't be read, and the popup says so. */
-  refresh(): Promise<boolean>;
   /** Where the model with this id is in the list. */
   placeOf(id: string): number;
   /** Shows that the model has gone, which was in that place. */
@@ -45,6 +45,7 @@ export function openModelPart(page: Document, models: ModelsPart) {
   const model = find<HTMLInputElement>(page, '#edit-model');
   const cancelButton = find<HTMLButtonElement>(page, '#edit-cancel');
   const inputs = { make, model };
+  const usual = mustHavesPart(page, models);
 
   /** The open model. */
   let shown: SavedModel | undefined;
@@ -93,6 +94,7 @@ export function openModelPart(page: Document, models: ModelsPart) {
     }
     shown = saved;
     panel.hidden = !saved;
+    usual.show(saved);
     if (!saved) return;
     const name = `${saved.make} ${saved.model}`;
     mustHaves.replaceChildren(mustHavesOf(saved));
@@ -162,8 +164,9 @@ export function openModelPart(page: Document, models: ModelsPart) {
       text: inputs[field].value,
     }));
     void models.alone(async () => {
-      // The same id and must-haves.
-      if (!(await send({ type: 'save-model', model: { ...old, ...typed } }))) {
+      // The same id and must-haves, with those that were pressed before this.
+      const now = models.byId(old.id) ?? old;
+      if (!(await send({ type: 'save-model', model: { ...now, ...typed } }))) {
         tell("Couldn't save. Nothing was changed.");
         return;
       }

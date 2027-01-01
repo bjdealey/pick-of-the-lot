@@ -127,15 +127,17 @@ button {
   cursor: pointer;
 }
 
-/* The main one in each form or bar. */
-button.primary {
+/* The main one in each form or bar, and one that is pressed. */
+button.primary,
+button[aria-pressed='true'] {
   border-color: var(--action);
   background: var(--action);
   color: var(--action-ink);
 }
 
 @media (prefers-color-scheme: dark) {
-  button.primary {
+  button.primary,
+  button[aria-pressed='true'] {
     border-color: var(--link);
   }
 }
@@ -502,6 +504,47 @@ main {
 #models:empty,
 #seen-models:empty {
   display: none;
+}
+
+/* The usual must-haves, grouped under their name, with no box around them. */
+.usual {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.usual legend {
+  margin-bottom: calc(2 * var(--step));
+  padding: 0;
+  font-weight: 700;
+}
+
+.usual button {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(2 * var(--step));
+}
+
+/* A tick, drawn, so that a pressed one isn't told by colour alone. Its room is there either way, so that no
+   button moves as one is pressed. */
+.usual button::before {
+  content: '';
+  width: 4px;
+  height: 8px;
+  margin: 0 2px 2px;
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  visibility: hidden;
+}
+
+.usual button[aria-pressed='true']::before {
+  visibility: visible;
+}
+
+#usual-status {
+  font-weight: 700;
 }
 
 #remove-ask {

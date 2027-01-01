@@ -152,7 +152,10 @@ test('adds, edits and removes a model by keyboard @smoke', async ({ extension })
   await tabTo(popup, parts.button('Audi A4'));
   await popup.keyboard.press('Enter');
   await expect(open.form).toBeHidden();
+  // The usual must-haves come first in the open model.
   await popup.keyboard.press('Tab');
+  await expect(open.button('Panoramic roof')).toBeFocused();
+  await tabTo(popup, open.button('Edit Audi A4'));
   await expect(open.button('Edit Audi A4')).toBeFocused();
   await tabTo(popup, parts.button('BMW X5'));
   await popup.keyboard.press('Enter');
