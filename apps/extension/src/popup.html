@@ -48,6 +48,19 @@
           hidden
         ></button>
         <ol id="hidden-cars" class="rows" aria-label="Hidden cars" hidden></ol>
+        <!-- The cars that the user removed, behind a button of their own. -->
+        <button
+          type="button"
+          id="show-removed"
+          aria-expanded="false"
+          aria-controls="removed-cars"
+          hidden
+        >
+          Show removed cars
+        </button>
+        <ol id="removed-cars" class="rows" aria-label="Removed cars" hidden></ol>
+        <!-- What was just removed or put back, or that it couldn't be saved. -->
+        <p id="removal" role="status"></p>
       </section>
 
       <!-- The comparison, which is reached from the shortlist. -->

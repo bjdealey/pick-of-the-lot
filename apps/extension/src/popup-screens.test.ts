@@ -39,7 +39,7 @@ test('has the name, and the two buttons, in its header', () => {
 test('has three screens, each under its heading, and Setup with Models and Mileage', () => {
   const screens = [...document.querySelectorAll('main > section')];
   expect(screens.map((screen) => screen.id)).toEqual(['shortlist', 'compare', 'setup']);
-  expect(screens.map((screen) => screen.children.length)).toEqual([6, 1, 3]);
+  expect(screens.map((screen) => screen.children.length)).toEqual([9, 1, 3]);
   expect(screens.map((screen) => screen.querySelector('h2')!.textContent.trim())).toEqual([
     'Shortlist',
     'Compare',

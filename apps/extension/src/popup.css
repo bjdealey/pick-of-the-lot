@@ -231,11 +231,12 @@ header :focus-visible {
   outline-color: var(--header-ink);
 }
 
-/* Only this scrolls. */
+/* Only this scrolls. The room at its end keeps what gets the focus from behind what was removed or put back. */
 main {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scroll-padding-bottom: 80px;
 }
 
 /* ----- The shortlist ----- */
@@ -270,7 +271,7 @@ main {
   font-weight: 700;
 }
 
-/* The cars, and under their button those that are hidden. */
+/* The cars, and under their buttons those that are hidden and those that were removed. */
 .rows {
   margin: calc(2 * var(--step)) 0 0;
   padding: 0;
@@ -320,11 +321,28 @@ main {
   grid-row: 2;
 }
 
+/* A removed car's way back, under that. */
+.put-back-button {
+  grid-column: 1;
+  grid-row: 3;
+}
+
+/* Narrow enough for the score's column. */
+.rows .put-back-button {
+  padding-right: calc(2 * var(--step));
+  padding-left: calc(2 * var(--step));
+}
+
 .details {
   display: flex;
   grid-column: 2 / -1;
   flex-direction: column;
   gap: calc(2 * var(--step));
+}
+
+/* Remove, as wide as its words. */
+.details button {
+  align-self: flex-start;
 }
 
 .details ul {
@@ -341,8 +359,26 @@ main {
     calc(2 * var(--step)) 0 0 var(--surface);
 }
 
-#show-hidden {
+#show-hidden,
+#show-removed {
+  display: block;
   margin-top: calc(3 * var(--step));
+}
+
+#removal {
+  margin: 0;
+  font-weight: 700;
+}
+
+/* In sight however far down the list the button was that it answers. */
+#removal:not(:empty) {
+  position: sticky;
+  /* Above what is in the rows, which is positioned too. */
+  z-index: 1;
+  bottom: 0;
+  padding: calc(2 * var(--step)) 0;
+  border-top: 1px solid var(--line);
+  background: var(--page);
 }
 
 /* Zoomed, there's no room for columns, so the facts of a row stack. Under 300 they don't, as above. */
@@ -357,6 +393,7 @@ main {
   }
 
   .details-button,
+  .put-back-button,
   .details {
     grid-column: auto;
     grid-row: auto;

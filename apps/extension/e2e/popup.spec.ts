@@ -358,7 +358,7 @@ for (const scheme of ['light', 'dark'] as const) {
       `rgb(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(', ')})`;
     const { control, action, link } = colours[scheme];
 
-    const other = await looks('#shortlist button:not(.primary, #show-hidden)');
+    const other = await looks('#shortlist button:not(.primary, #show-hidden, #show-removed)');
     expect(other).toMatchObject({
       font: '700 14px',
       family: 'Inter, Arial, sans-serif',

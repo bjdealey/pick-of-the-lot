@@ -101,13 +101,6 @@ const titles = () => articles().map((each) => each.querySelector('h2, h3')?.text
 const links = () => [...byId('cars').querySelectorAll('a')];
 const filter = () => byId<HTMLSelectElement>('model');
 const status = () => byId('status').textContent;
-const facts = (article: Element) =>
-  Object.fromEntries(
-    [...article.querySelectorAll('dt')].map((dt) => [
-      dt.textContent,
-      dt.nextElementSibling?.textContent,
-    ]),
-  );
 const texts = (within: Element, selector: string) =>
   [...within.querySelectorAll(selector)].map((each) => each.textContent);
 const reasons = (article: Element) => texts(article, 'ul[aria-label="Reasons"] li');
@@ -918,11 +911,20 @@ test.each([
 const removedButton = () => byId<HTMLButtonElement>('show-removed');
 const removedList = () => byId<HTMLOListElement>('removed-cars');
 const removedArticles = () => [...removedList().querySelectorAll('article')];
-const removedTitles = () => removedArticles().map((each) => each.querySelector('h2')?.textContent);
+const removedTitles = () =>
+  removedArticles().map((each) => each.querySelector('h2, h3')?.textContent);
 const done = () => byId('removal').textContent;
-const buttonIn = (article: Element | undefined) => article!.querySelector('button')!;
 
-/** Answers set-removed as the worker does: it writes, and the page hears of the change. */
+/** The popup's Remove is in the open row: opens it when it's closed. */
+function removeButton(article: Element | undefined): HTMLButtonElement {
+  if (!article!.querySelector('.details')) openRows(article!);
+  return article!.querySelector<HTMLButtonElement>('button[data-action="remove"]')!;
+}
+
+const putBackButton = (article: Element | undefined) =>
+  article!.querySelector<HTMLButtonElement>('button[data-action="put-back"]')!;
+
+/** Answers set-removed as the worker does: it writes, and the popup hears of the change. */
 function asWorker(): void {
   sendMessage.mockImplementation(async ({ id, removed }: { id: string; removed: boolean }) => {
     (stored.cars as Record<string, Car>)[id]!.removedByUser = removed;
@@ -934,9 +936,11 @@ function asWorker(): void {
 test('has a button on each car that removes it, named after the car', async () => {
   asWorker();
   store([car(1), car(2, { mileage: 60_000 })]);
-  await setUp(document);
+  await openShortlist();
+  // It is in the open row, and not on a closed one.
+  expect(byId('cars').querySelector('button[data-action="remove"]')).toBeNull();
 
-  const button = buttonIn(articles()[0]);
+  const button = removeButton(articles()[0]);
   expect(button.textContent).toBe('Remove');
   expect(button.getAttribute('aria-label')).toBe('Remove BMW X5 ESTATE Car 1');
   expect(button.type).toBe('button');
@@ -948,39 +952,45 @@ test('has a button on each car that removes it, named after the car', async () =
     id: idOf(1),
     removed: true,
   });
-  expect(done()).toBe('Removed BMW X5 ESTATE Car 1 from the shortlist.');
+  await vi.waitFor(() => expect(done()).toBe('Removed BMW X5 ESTATE Car 1 from the shortlist.'));
 });
 
 test('takes a removed car off the list at once, before storage is read again', async () => {
   store([car(1)]);
-  await setUp(document);
+  await openShortlist();
   get.mockClear();
 
-  buttonIn(articles()[0]).click();
+  removeButton(articles()[0]).click();
   await vi.waitFor(() => expect(titles()).toEqual([]));
   expect(get).not.toHaveBeenCalled();
   expect(shown('show-removed')).toBe(true);
-  expect(shown('no-cars')).toBe(true);
+  expect(removedTitles()).toEqual(titlesOf([1]));
 });
 
 test("lists the removed cars behind 'Show removed cars', with a button to put each back", async () => {
   store([car(1, { removedByUser: true }), car(2), car(3, { removedByUser: true, price: 41_000 })]);
-  await setUp(document);
+  await openShortlist();
 
   expect(titles()).toEqual(titlesOf([2]));
   expect(removedButton().hidden).toBe(false);
+  expect(removedButton().type).toBe('button');
   expect(removedButton().textContent?.trim()).toBe('Show removed cars');
   expect(removedButton().getAttribute('aria-controls')).toBe('removed-cars');
   expect(removedButton().getAttribute('aria-expanded')).toBe('false');
+  expect(removedList().getAttribute('aria-label')).toBe('Removed cars');
   expect(removedList().hidden).toBe(true);
 
   removedButton().click();
   expect(removedButton().getAttribute('aria-expanded')).toBe('true');
   expect(removedList().hidden).toBe(false);
   expect(removedTitles()).toEqual(titlesOf([1, 3]));
-  const button = buttonIn(removedArticles()[0]);
+  const button = putBackButton(removedArticles()[0]);
   expect(button.textContent).toBe('Put back');
   expect(button.getAttribute('aria-label')).toBe('Put back BMW X5 ESTATE Car 1');
+  // A removed car opens for its reasons, with no Remove.
+  openRows(removedArticles()[0]!);
+  expect(reasons(removedArticles()[0]!)).toHaveLength(2);
+  expect(removedList().querySelector('button[data-action="remove"]')).toBeNull();
 
   removedButton().click();
   expect(removedList().hidden).toBe(true);
@@ -992,7 +1002,7 @@ test("has no 'Show removed cars' button with none to show, and none for gone or 
     car(2, { removedByUser: true, goneAt: now }),
     car(3, { removedByUser: true, lastSeenAt: now - 30 * day }),
   ]);
-  await setUp(document);
+  await openShortlist();
 
   expect(removedButton().hidden).toBe(true);
   expect(removedList().hidden).toBe(true);
@@ -1002,10 +1012,10 @@ test("has no 'Show removed cars' button with none to show, and none for gone or 
 test('puts a car back where it was', async () => {
   asWorker();
   store([car(1, { removedByUser: true }), car(2, { mileage: 60_000 })]);
-  await setUp(document);
+  await openShortlist();
   removedButton().click();
 
-  buttonIn(removedArticles()[0]).click();
+  putBackButton(removedArticles()[0]).click();
   await vi.waitFor(() => expect(titles()).toEqual(titlesOf([1, 2])));
   expect(sendMessage).toHaveBeenCalledExactlyOnceWith({
     type: 'set-removed',
@@ -1014,16 +1024,16 @@ test('puts a car back where it was', async () => {
   });
   expect(removedButton().hidden).toBe(true);
   expect(removedList().hidden).toBe(true);
-  expect(done()).toBe('Put back BMW X5 ESTATE Car 1.');
+  await vi.waitFor(() => expect(done()).toBe('Put back BMW X5 ESTATE Car 1.'));
 });
 
 test('lists a removed car that lacks a must-have with the removed ones, not the hidden', async () => {
   asWorker();
   store([car(1, { options: fullList() })], [picky]);
-  await setUp(document);
+  await openShortlist();
   hiddenButton().click();
 
-  buttonIn(hiddenArticles()[0]).click();
+  removeButton(hiddenArticles()[0]).click();
   await vi.waitFor(() => expect(removedTitles()).toEqual(titlesOf([1])));
   expect(hiddenButton().hidden).toBe(true);
   expect(hiddenTitles()).toEqual([]);
@@ -1033,11 +1043,43 @@ test('lists only the removed cars of the chosen model', async () => {
   store([
     car(1, { removedByUser: true }),
     car(2, { make: 'Audi', model: 'A4', removedByUser: true }),
+    car(3),
   ]);
-  await setUp(document);
+  await openShortlist();
 
-  choose('two');
+  chooseModel('two');
   expect(removedTitles()).toEqual(['Audi A4 Car 2']);
+  chooseModel('one');
+  expect(removedTitles()).toEqual(titlesOf([1]));
+});
+
+test('lists the removed cars in the chosen order', async () => {
+  store(unlike().map((each) => ({ ...each, removedByUser: true })));
+  await openShortlist();
+  expect(removedTitles()).toEqual(titlesOf([1, 3, 2]));
+
+  chooseOrder('price');
+  expect(removedTitles()).toEqual(titlesOf([2, 1, 3]));
+  chooseOrder('mileage');
+  expect(removedTitles()).toEqual(titlesOf([3, 1, 2]));
+});
+
+test('keeps whether the removed cars are shown, and brings that back as the popup opens', async () => {
+  store([car(1, { removedByUser: true })]);
+  await openShortlist();
+
+  removedButton().click();
+  expect(kept.popupView).toMatchObject({ showRemoved: true });
+  await openShortlist();
+  expect(removedButton().getAttribute('aria-expanded')).toBe('true');
+  expect(removedList().hidden).toBe(false);
+  expect(removedTitles()).toEqual(titlesOf([1]));
+
+  removedButton().click();
+  expect(kept.popupView).toMatchObject({ showRemoved: false });
+  await openShortlist();
+  expect(removedButton().getAttribute('aria-expanded')).toBe('false');
+  expect(removedList().hidden).toBe(true);
 });
 
 test.each<[string, () => void]>([
@@ -1046,8 +1088,8 @@ test.each<[string, () => void]>([
 ])('says that nothing was changed when %s, and keeps the car', async (_, fail) => {
   fail();
   store([car(1)]);
-  await setUp(document);
-  const button = buttonIn(articles()[0]);
+  await openShortlist();
+  const button = removeButton(articles()[0]);
   button.focus();
   button.click();
 
@@ -1059,11 +1101,11 @@ test.each<[string, () => void]>([
 test('takes the message away at the next try', async () => {
   sendMessage.mockResolvedValueOnce({ ok: false, error: 'storage' });
   store([car(1), car(2, { mileage: 60_000 })]);
-  await setUp(document);
-  buttonIn(articles()[0]).click();
+  await openShortlist();
+  removeButton(articles()[0]).click();
   await vi.waitFor(() => expect(done()).toBe("Couldn't save. Nothing was changed."));
 
-  buttonIn(articles()[0]).click();
+  removeButton(articles()[0]).click();
   await vi.waitFor(() => expect(done()).toBe('Removed BMW X5 ESTATE Car 1 from the shortlist.'));
 });
 
@@ -1071,10 +1113,10 @@ test('sends one change at a time', async () => {
   let answer = (_: object) => {};
   sendMessage.mockReturnValue(new Promise((resolve) => (answer = resolve)));
   store([car(1), car(2, { mileage: 60_000 })]);
-  await setUp(document);
+  await openShortlist();
 
-  buttonIn(articles()[0]).click();
-  buttonIn(articles()[1]).click();
+  removeButton(articles()[0]).click();
+  removeButton(articles()[1]).click();
   expect(sendMessage).toHaveBeenCalledOnce();
   answer({ ok: true, value: null });
   await vi.waitFor(() => expect(titles()).toEqual(titlesOf([2])));
@@ -1085,19 +1127,20 @@ const focused = () => document.activeElement?.getAttribute('aria-label') ?? docu
 test('moves the focus to the next car after one is removed, or the one before', async () => {
   asWorker();
   store([car(1), car(2, { mileage: 50_000 }), car(3, { mileage: 60_000 })]);
-  await setUp(document);
+  await openShortlist();
 
   const remove = async (at: number) => {
-    const button = buttonIn(articles()[at]);
+    const button = removeButton(articles()[at]);
     const left = articles().length - 1;
     button.focus();
     button.click();
     await vi.waitFor(() => expect(articles()).toHaveLength(left));
+    await vi.waitFor(() => expect(done()).not.toBe(''));
   };
   await remove(1);
-  expect(focused()).toBe('Remove BMW X5 ESTATE Car 3');
+  expect(focused()).toBe('Details of BMW X5 ESTATE Car 3');
   await remove(1);
-  expect(focused()).toBe('Remove BMW X5 ESTATE Car 1');
+  expect(focused()).toBe('Details of BMW X5 ESTATE Car 1');
   await remove(0);
   expect(focused()).toBe(removedButton());
 });
@@ -1105,53 +1148,66 @@ test('moves the focus to the next car after one is removed, or the one before', 
 test('moves the focus to the next removed car after one is put back, or to the car', async () => {
   asWorker();
   store([car(1, { removedByUser: true }), car(2, { removedByUser: true, mileage: 60_000 })]);
-  await setUp(document);
+  await openShortlist();
   removedButton().click();
 
   const putBack = async () => {
-    const button = buttonIn(removedArticles()[0]);
+    const button = putBackButton(removedArticles()[0]);
     const left = removedArticles().length - 1;
     button.focus();
     button.click();
     await vi.waitFor(() => expect(removedArticles()).toHaveLength(left));
+    await vi.waitFor(() => expect(done()).not.toBe(''));
   };
   await putBack();
   expect(focused()).toBe('Put back BMW X5 ESTATE Car 2');
   await putBack();
-  expect(focused()).toBe('Remove BMW X5 ESTATE Car 2');
+  expect(focused()).toBe('Details of BMW X5 ESTATE Car 2');
 });
 
 test('moves the focus to the hidden cars button when a car put back is hidden', async () => {
   asWorker();
   store([car(1, { options: fullList(), removedByUser: true })], [picky]);
-  await setUp(document);
+  await openShortlist();
   removedButton().click();
 
-  buttonIn(removedArticles()[0]).click();
+  putBackButton(removedArticles()[0]).click();
   await vi.waitFor(() => expect(hiddenButton().hidden).toBe(false));
   await vi.waitFor(() => expect(focused()).toBe(hiddenButton()));
 });
 
 test('keeps the focus on a button when the list is made again', async () => {
   store([car(1), car(2, { mileage: 60_000 })]);
-  await setUp(document);
-  buttonIn(articles()[1]).focus();
+  await openShortlist();
+  removeButton(articles()[1]).focus();
 
   store([car(1), car(2, { mileage: 60_000, dealer: 'Sytner Nottingham' })]);
   changed({ cars: {} }, 'local');
-  await vi.waitFor(() => expect(facts(articles()[1]!)['Dealer:']).toBe('Sytner Nottingham'));
-  expect(document.activeElement).toBe(buttonIn(articles()[1]));
+  await vi.waitFor(() => expect(says(articles()[1]!).dealer).toBe('Sytner Nottingham'));
+  expect(document.activeElement).toBe(removeButton(articles()[1]));
 });
 
 test('moves the focus to the removed cars button when the focused car is removed elsewhere', async () => {
   store([car(1)]);
-  await setUp(document);
+  await openShortlist();
   links()[0]?.focus();
 
   store([car(1, { removedByUser: true })]);
   changed({ cars: {} }, 'local');
   await vi.waitFor(() => expect(removedButton().hidden).toBe(false));
   expect(document.activeElement).toBe(removedButton());
+});
+
+test("moves the focus to the screen's heading when the focused removed cars button goes", async () => {
+  store([car(1, { removedByUser: true })]);
+  await openShortlist();
+  removedButton().focus();
+
+  // It is put back in a tab with the same page.
+  store([car(1)]);
+  changed({ cars: {} }, 'local');
+  await vi.waitFor(() => expect(removedButton().hidden).toBe(true));
+  expect(document.activeElement).toBe(byId('shortlist-heading'));
 });
 
 const expanded = () => articles().map((each) => detailsButton(each).getAttribute('aria-expanded'));
