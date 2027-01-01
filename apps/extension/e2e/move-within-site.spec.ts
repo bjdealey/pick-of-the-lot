@@ -1,4 +1,5 @@
 import { expect, test, type Extension } from './factory/extension.ts';
+import { follow, savedModels } from './setup.ts';
 import { address } from './site.ts';
 
 type Page = Awaited<ReturnType<Extension['open']>>;
@@ -35,23 +36,20 @@ async function move(page: Page, to: string): Promise<void> {
   }, to);
 }
 
-async function follow(extension: Extension): Promise<void> {
-  const settings = await extension.open('settings.html');
-  const form = settings.getByRole('form', { name: 'Add a model' });
-  await form.getByRole('combobox', { name: 'Make' }).fill('BMW');
-  await form.getByRole('combobox', { name: 'Model' }).fill('X5');
-  await form.getByRole('button', { name: 'Add model' }).click();
-  await expect(settings.getByRole('button', { name: 'Must-haves of BMW X5' })).toBeVisible();
-  await settings.close();
+/** Follows the BMW X5, with no must-haves, and closes the popup. */
+async function followX5(extension: Extension): Promise<void> {
+  const popup = await follow(extension, 'BMW', 'X5');
+  await expect(savedModels(popup)).toHaveText(['BMW X5']);
+  await popup.close();
 }
 
 /** The stored cars, as a page of the extension sees them. */
 async function storedCars(extension: Extension): Promise<Cars> {
-  const settings = await extension.open('settings.html');
-  const cars = await settings.evaluate(
+  const popup = await extension.open('popup.html');
+  const cars = await popup.evaluate(
     async () => (await chrome.storage.local.get('cars')).cars ?? {},
   );
-  await settings.close();
+  await popup.close();
   return cars as Cars;
 }
 
@@ -69,7 +67,7 @@ test('asks for a reload after a move from a search to a car page @smoke', async 
   await settle(page);
   await expect(noteIn(page)).toHaveCount(0);
 
-  await follow(extension);
+  await followX5(extension);
   await page.goto(search);
   await mark(page);
   await move(page, carPage(first));
@@ -109,7 +107,7 @@ test('asks for a reload after a move from a search to a car page @smoke', async 
 });
 
 test("never stores one car's facts for the next one", async ({ extension, page, sample }) => {
-  await follow(extension);
+  await followX5(extension);
   await sample(carPage(first), 'car');
   await sample(carPage(second), 'car-second');
   await sample(search, 'plain');

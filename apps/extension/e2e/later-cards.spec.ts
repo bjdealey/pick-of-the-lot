@@ -1,4 +1,5 @@
 import { expect, test, type Extension } from './factory/extension.ts';
+import { follow, mustHavesOf } from './setup.ts';
 import { address } from './site.ts';
 
 type Page = Awaited<ReturnType<Extension['open']>>;
@@ -12,28 +13,14 @@ const idOf = (digit: number) => '11111111-1111-4111-8111-111111111111'.replaceAl
 const labelsIn = (card: Locator) => card.getByRole('list', { name: 'Pick of the Lot' });
 const wordsIn = (card: Locator) => labelsIn(card).getByRole('listitem');
 
-/** Follows the BMW X5 in Settings, with a tow bar as its must-have. */
-async function follow(extension: Extension): Promise<void> {
-  const settings = await extension.open('settings.html');
-  const form = settings.getByRole('form', { name: 'Add a model' });
-  await form.getByRole('combobox', { name: 'Make' }).fill('BMW');
-  await form.getByRole('combobox', { name: 'Model' }).fill('X5');
-  await form.getByRole('button', { name: 'Add model' }).click();
-  await settings.getByRole('button', { name: 'Must-haves of BMW X5' }).click();
-  const mustHaves = settings.getByRole('region', { name: 'Must-haves of BMW X5' });
-  const name = mustHaves.getByRole('combobox', { name: 'Name' });
-  await name.fill('Tow bar');
-  await name.press('Enter');
-  await expect(mustHaves.getByRole('status')).toHaveText('Added Tow bar.');
-  await settings.close();
-}
-
 test('labels cards that appear or change later, without a reload', async ({
   extension,
   page,
   sample,
 }) => {
-  await follow(extension);
+  const popup = await follow(extension, 'BMW', 'X5', ['Tow bar']);
+  await expect(mustHavesOf(popup, 'BMW X5')).toHaveText(['Tow bar']);
+  await popup.close();
   await sample(search, 'search');
   await page.goto(search);
   // A reload would lose this.
