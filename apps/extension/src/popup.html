@@ -85,6 +85,9 @@
       <!-- The comparison, which is reached from the shortlist. -->
       <section id="compare" aria-labelledby="compare-heading" hidden>
         <h2 id="compare-heading" tabindex="-1">Compare</h2>
+        <button type="button" id="back">Back</button>
+        <!-- A column for each ticked car, which the script makes. -->
+        <table id="comparison" aria-labelledby="compare-heading"></table>
       </section>
 
       <!-- Setup. -->
@@ -239,7 +242,10 @@
          gives it its room, so that it covers nothing. -->
     <div id="compare-bar">
       <p id="ticked" role="status"></p>
-      <button type="button" id="clear-ticks" hidden>Clear</button>
+      <div class="buttons">
+        <button type="button" id="clear-ticks" hidden>Clear</button>
+        <button type="button" id="compare-button" class="primary" hidden>Compare</button>
+      </div>
     </div>
     <script type="module" src="./popup.ts"></script>
   </body>
