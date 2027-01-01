@@ -5,12 +5,16 @@ import type { SavedModel } from '@pick-of-the-lot/shared';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { onMessage } from './messages.ts';
 import { setUp } from './models-form.ts';
+import { setUp as setUpPopup } from './popup-models.ts';
+import { showScreen } from './popup-screens.ts';
+import { draftsOf, keeperOf, parsePopupView } from './popup-view.ts';
 
 /** What is in storage. The real worker writes it, and the page reads it. */
 let stored: Record<string, unknown> = {};
 const get = vi.fn();
 const set = vi.fn();
 const sendMessage = vi.fn();
+const keep = vi.fn();
 let changed: (changes: Record<string, unknown>, area: string) => void;
 
 const own = 'chrome-extension://abc/';
@@ -22,6 +26,11 @@ const worker = (message: unknown) =>
   });
 
 const html = readFileSync(join(import.meta.dirname, 'settings.html'), 'utf8');
+const popupHtml = readFileSync(join(import.meta.dirname, 'popup.html'), 'utf8');
+const bodyOf = (page: string) => new DOMParser().parseFromString(page, 'text/html').body.innerHTML;
+
+/** What the popup last kept of where it was, in session storage. */
+let kept: unknown;
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -31,14 +40,19 @@ beforeEach(() => {
     stored = { ...stored, ...structuredClone(items) };
   });
   sendMessage.mockImplementation(worker);
+  kept = undefined;
+  keep.mockImplementation(async ({ popupView }: { popupView: unknown }) => {
+    kept = structuredClone(popupView);
+  });
   vi.stubGlobal('chrome', {
     storage: {
       local: { get, set },
+      session: { set: keep },
       onChanged: { addListener: (listener: typeof changed) => (changed = listener) },
     },
     runtime: { id: 'abc', getURL: (path: string) => own + path, sendMessage },
   });
-  document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
+  document.body.innerHTML = bodyOf(html);
 });
 
 const x5: SavedModel = { id: 'one', make: 'BMW', model: 'X5', mustHaves: [] };
@@ -69,8 +83,31 @@ function button(name: string): HTMLButtonElement {
   return found;
 }
 
+/** Opens the popup's Setup as an opening popup does, with what was kept of it. In place of the old page. */
+async function openSetup(): Promise<void> {
+  document.body.innerHTML = bodyOf(popupHtml);
+  showScreen(document, 'setup');
+  const view = parsePopupView(kept);
+  const keeper = keeperOf(view);
+  await setUpPopup(document, { view, keep: keeper, drafts: draftsOf(view, keeper) });
+}
+
+const search = () => byId<HTMLInputElement>('model-search');
+const noMatch = () => byId('no-match').textContent;
+const offers = () => [...byId('seen-models').querySelectorAll('button')];
+const offered = () => offers().map((each) => each.textContent);
+const offer = (name: string) => offers().find((each) => each.textContent === name)!;
+const savedButtons = () => [...byId('models').querySelectorAll('button')];
+const saved = () => savedButtons().map((each) => each.textContent);
+const savedButton = (name: string) => savedButtons().find((each) => each.textContent === name)!;
+/** The names of the saved models that are open. */
+const opened = () =>
+  savedButtons()
+    .filter((each) => each.getAttribute('aria-expanded') === 'true')
+    .map((each) => each.textContent);
+const addedIds = () => sent().map((message) => (message as { model: SavedModel }).model.id);
+
 const names = () => [...byId('models').querySelectorAll('li span')].map((each) => each.textContent);
-const options = (list: string) => [...byId(list).querySelectorAll('option')].map((o) => o.value);
 
 function type(field: HTMLInputElement, text: string): void {
   field.value = text;
@@ -234,12 +271,37 @@ test.each(failures)('stays in the edit when the worker %s', async (_, fail) => {
   expect(names()).toEqual(['BMW X5']);
 });
 
-test('sends one save for a form that is submitted twice', async () => {
-  await setUp(document);
-  add('BMW', 'X5');
-  submit().click();
+test('saves a seen model once, however fast it is pressed, and opens it', async () => {
+  stored = { seenModels: seen };
+  await openSetup();
+  const button = offer('BMW X5');
+  button.click();
+  button.click();
   await says('Added BMW X5.');
   expect(sendMessage).toHaveBeenCalledTimes(1);
+  expect(sent()).toEqual([
+    {
+      type: 'save-model',
+      model: {
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        make: 'BMW',
+        model: 'X5',
+        mustHaves: [],
+      },
+    },
+  ]);
+  expect(saved()).toEqual(['BMW X5']);
+  expect(opened()).toEqual(['BMW X5']);
+  expect(document.activeElement).toBe(savedButton('BMW X5'));
+  expect(offered()).toEqual(['BMW 3 Series', 'Audi A4']);
+});
+
+test('takes the second press of a double click for the same one', async () => {
+  stored = { seenModels: seen };
+  await openSetup();
+  // What is under the pointer may be another model by then.
+  offer('Audi A4').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+  expect(sendMessage).not.toHaveBeenCalled();
 });
 
 test('asks on the page before removing, and can be cancelled', async () => {
@@ -368,16 +430,19 @@ test('leaves the question about another model open when editing is cancelled', a
 });
 
 test('takes no eleventh model, and says so', async () => {
-  stored = { models: ten.slice(1) };
-  await setUp(document);
-  add('BMW', 'X0');
+  stored = { models: ten.slice(1), seenModels: [{ make: 'BMW', model: 'X0' }, ...seen] };
+  await openSetup();
+  expect(search().disabled).toBe(false);
+  offer('BMW X0').click();
   await says('Added BMW X0.');
-  expect(form().hidden).toBe(true);
+  expect(search().disabled).toBe(true);
+  expect(offered()).toEqual([]);
   expect(byId('models-full').hidden).toBe(false);
   expect(byId('models-full').textContent).toBe(
     'You follow 10 models. No more can be added until you remove one.',
   );
-  expect(document.activeElement).toBe(button('Edit BMW X0'));
+  expect(search().getAttribute('aria-describedby')).toBe('models-full');
+  expect(document.activeElement).toBe(savedButton('BMW X0'));
 });
 
 test('still edits a model when there are 10, and takes another once one is gone', async () => {
@@ -409,30 +474,48 @@ const seen = [
   null,
 ];
 
-test('suggests the makes and models that were seen on cards', async () => {
+test('offers the models that were seen on cards, newest first, each a button', async () => {
   stored = { seenModels: seen };
-  await setUp(document);
-  expect(make().getAttribute('list')).toBe('makes');
-  expect(model().getAttribute('list')).toBe('model-names');
-  expect(options('makes')).toEqual(['BMW', 'Audi']);
-  expect(options('model-names')).toEqual(['X5', '3 Series', 'A4']);
+  await openSetup();
+  expect(offered()).toEqual(['BMW X5', 'BMW 3 Series', 'Audi A4']);
+  expect(offers().map((each) => each.getAttribute('aria-label'))).toEqual([
+    'Add BMW X5',
+    'Add BMW 3 Series',
+    'Add Audi A4',
+  ]);
+  expect(offers().map((each) => each.type)).toEqual(['button', 'button', 'button']);
+  expect(search().disabled).toBe(false);
+  expect(noMatch()).toBe('');
+  expect(byId('no-models').hidden).toBe(false);
 });
 
-test("narrows the models to the typed make's", async () => {
+test('offers those with each typed word in the make or the model, ignoring case', async () => {
   stored = { seenModels: seen };
-  await setUp(document);
-  type(make(), ' audi ');
-  expect(options('model-names')).toEqual(['A4']);
-  type(make(), 'Tesla');
-  expect(options('model-names')).toEqual([]);
-  type(make(), '');
-  expect(options('model-names')).toEqual(['X5', '3 Series', 'A4']);
+  await openSetup();
+  type(search(), ' AUDI ');
+  expect(offered()).toEqual(['Audi A4']);
+  type(search(), 'ser bm');
+  expect(offered()).toEqual(['BMW 3 Series']);
+  type(search(), 'bmw a4');
+  expect(offered()).toEqual([]);
+  expect(noMatch()).toBe('No model seen on Sytner matches.');
+  type(search(), '');
+  expect(offered()).toEqual(['BMW X5', 'BMW 3 Series', 'Audi A4']);
+  expect(noMatch()).toBe('');
 
   stored = { ...stored, models: [a4] };
   changed({ models: {} }, 'local');
-  await vi.waitFor(() => button('Edit Audi A4'));
-  button('Edit Audi A4').click();
-  expect(options('model-names')).toEqual(['A4']);
+  await vi.waitFor(() => expect(saved()).toEqual(['Audi A4']));
+  expect(offered()).toEqual(['BMW X5', 'BMW 3 Series']);
+});
+
+test('offers 8 at most, the newest, and none that is saved already', async () => {
+  const many = Array.from({ length: 12 }, (_, n) => ({ make: 'BMW', model: `M${n}` }));
+  stored = { seenModels: many, models: [{ ...x5, make: 'bmw', model: 'm1' }] };
+  await openSetup();
+  expect(offered()).toEqual([0, 2, 3, 4, 5, 6, 7, 8].map((n) => `BMW M${n}`));
+  type(search(), 'm1');
+  expect(offered()).toEqual(['BMW M10', 'BMW M11']);
 });
 
 test('takes a make and model that no card had', async () => {
@@ -444,16 +527,16 @@ test('takes a make and model that no card had', async () => {
 
 test('follows changes in storage, keeping what is typed and where the focus is', async () => {
   stored = { models: [x5] };
-  await setUp(document);
-  type(make(), 'Fo');
-  button('Remove BMW X5').focus();
+  await openSetup();
+  type(search(), 'a');
+  savedButton('BMW X5').focus();
 
-  stored = { models: [x5, a4], seenModels: seen };
+  stored = { models: [x5, a4], seenModels: [{ make: 'Mazda', model: 'MX-5' }] };
   changed({ models: {}, seenModels: {} }, 'local');
-  await vi.waitFor(() => expect(names()).toEqual(['BMW X5', 'Audi A4']));
-  expect(options('makes')).toEqual(['BMW', 'Audi']);
-  expect(make().value).toBe('Fo');
-  expect(document.activeElement).toBe(button('Remove BMW X5'));
+  await vi.waitFor(() => expect(saved()).toEqual(['BMW X5', 'Audi A4']));
+  expect(offered()).toEqual(['Mazda MX-5']);
+  expect(search().value).toBe('a');
+  expect(document.activeElement).toBe(savedButton('BMW X5'));
 });
 
 test('keeps what is typed when the model being edited goes elsewhere', async () => {
@@ -492,4 +575,89 @@ test('says so when the saved models can not be read, and takes no change', async
   expect(model().disabled).toBe(true);
   expect(submit().disabled).toBe(true);
   expect(byId('no-models').hidden).toBe(true);
+});
+
+test('keeps one saved model open at a time, and its must-haves are in it', async () => {
+  stored = { models: [x5, a4] };
+  await openSetup();
+  expect(opened()).toEqual([]);
+
+  savedButton('BMW X5').click();
+  expect(opened()).toEqual(['BMW X5']);
+  const panel = () =>
+    byId(byId('models').querySelector('[aria-controls]')!.getAttribute('aria-controls')!);
+  expect(panel().textContent).toBe('No must-haves yet.');
+
+  savedButton('Audi A4').click();
+  expect(opened()).toEqual(['Audi A4']);
+  expect(byId('models').querySelectorAll('[aria-controls]')).toHaveLength(1);
+  expect([...panel().querySelectorAll('li')].map((each) => each.textContent)).toEqual(['Tow bar']);
+  expect(document.activeElement).toBe(savedButton('Audi A4'));
+
+  savedButton('Audi A4').click();
+  expect(opened()).toEqual([]);
+});
+
+test('brings the open model and the text in the field back', async () => {
+  stored = { models: [x5, a4], seenModels: seen };
+  await openSetup();
+  savedButton('Audi A4').click();
+  type(search(), '3 ser');
+  expect(parsePopupView(kept).setup).toEqual({
+    openModelId: 'two',
+    drafts: { 'model-search': '3 ser' },
+  });
+
+  await openSetup();
+  expect(opened()).toEqual(['Audi A4']);
+  expect(search().value).toBe('3 ser');
+  expect(offered()).toEqual(['BMW 3 Series']);
+
+  offer('BMW 3 Series').click();
+  await says('Added BMW 3 Series.');
+  expect(search().value).toBe('');
+  expect(parsePopupView(kept).setup).toEqual({ openModelId: addedIds()[0], drafts: {} });
+});
+
+test('leaves out, without a message, an open model that has gone', async () => {
+  kept = { setup: { openModelId: 'gone' } };
+  stored = { models: [x5] };
+  await openSetup();
+  expect(opened()).toEqual([]);
+  expect(status()).toBe('');
+});
+
+test.each(failures)('keeps the field and the offer when the worker %s', async (_, fail) => {
+  stored = { seenModels: seen };
+  fail();
+  await openSetup();
+  type(search(), 'x5');
+  offer('BMW X5').click();
+  await says(failed);
+  expect(search().value).toBe('x5');
+  expect(offered()).toEqual(['BMW X5']);
+  expect(saved()).toEqual([]);
+  expect(parsePopupView(kept).setup).toEqual({
+    openModelId: null,
+    drafts: { 'model-search': 'x5' },
+  });
+
+  // It can be pressed again.
+  offer('BMW X5').click();
+  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+});
+
+test("shows a seen model's name as text in the popup", async () => {
+  stored = { seenModels: [{ make: '<img src=x>', model: 'X5' }] };
+  await openSetup();
+  expect(offered()).toEqual(['<img src=x> X5']);
+  expect(byId('seen-models').querySelector('img')).toBeNull();
+});
+
+test('says so in the popup when the models can not be read, and takes no change', async () => {
+  get.mockRejectedValue(new Error('broken'));
+  await openSetup();
+  expect(status()).toBe("Your models couldn't be read. Close this and open it again.");
+  expect(search().disabled).toBe(true);
+  expect(offered()).toEqual([]);
 });

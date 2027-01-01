@@ -123,6 +123,13 @@ export function keeperOf(opened: PopupView): (change: ViewChange) => void {
   };
 }
 
+/** What the popup opened with: the view, and how each change to it is kept. */
+export interface OpenedPopup {
+  view: PopupView;
+  keep: (change: ViewChange) => void;
+  drafts: Drafts;
+}
+
 /** The text in Setup that isn't saved yet, by the field's name. */
 export interface Drafts {
   get(name: string): string | undefined;

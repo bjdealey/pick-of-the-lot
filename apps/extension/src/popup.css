@@ -372,6 +372,68 @@ main {
   display: block;
 }
 
+/* ----- Models ----- */
+
+#models,
+#seen-models,
+.open-model ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#models {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: stretch;
+  gap: calc(2 * var(--step));
+}
+
+#models > li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: stretch;
+  gap: calc(2 * var(--step));
+}
+
+/* An arrow, drawn, that points down when the model is open. */
+#models button::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: calc(2 * var(--step));
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  vertical-align: 2px;
+  transform: rotate(-45deg);
+}
+
+#models button[aria-expanded='true']::after {
+  vertical-align: 4px;
+  transform: rotate(45deg);
+}
+
+.open-model {
+  align-self: stretch;
+  padding: calc(3 * var(--step));
+  border-radius: var(--corner);
+  background: var(--surface);
+}
+
+#seen-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(2 * var(--step));
+}
+
+#models:empty,
+#seen-models:empty {
+  display: none;
+}
+
 /* Why a field can't be saved. Empty, it takes no room. */
 .why {
   font-weight: 700;

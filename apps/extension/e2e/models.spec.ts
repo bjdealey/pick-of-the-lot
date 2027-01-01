@@ -3,7 +3,7 @@ import { expect, test, type Extension } from './factory/extension.ts';
 type Page = Awaited<ReturnType<Extension['open']>>;
 type Locator = ReturnType<Page['getByRole']>;
 
-// The settings page is the extension's own, so this flow needs no sample of the site.
+// The settings page and the popup are the extension's own, so these flows need no sample of the site.
 
 /** Moves the focus with Tab, as the user does, until it's on this. */
 async function tabTo(page: Page, target: Locator): Promise<void> {
@@ -112,12 +112,19 @@ test('adds, edits and removes a model by keyboard @smoke', async ({ extension })
   await expect(list.getByRole('listitem')).toHaveText([/Audi A4/]);
 });
 
-test('suggests what was seen on cards, and takes any other text', async ({ extension }) => {
-  const settings = await extension.open('settings.html');
-  const { make, model, list, button } = parts(settings);
-  await expect(button('Add model')).toBeEnabled();
-  // What browsing stores, while the page is open.
-  await settings.evaluate(() =>
+test('offers what was seen on cards in the popup, and saves the one that is pressed', async ({
+  extension,
+}) => {
+  // With no saved model, the popup opens on Setup.
+  let popup = await extension.open('popup.html');
+  const search = () => popup.getByRole('searchbox', { name: 'Add a model seen on Sytner' });
+  const offered = () =>
+    popup.getByRole('list', { name: 'Models seen on Sytner' }).getByRole('button');
+  const saved = (name: string) => popup.getByRole('button', { name, exact: true });
+  const added = () => popup.getByRole('region', { name: 'Models' }).getByText(/^Added /);
+  await expect(search()).toBeEnabled();
+  // What browsing stores, while the popup is open.
+  await popup.evaluate(() =>
     chrome.storage.local.set({
       seenModels: [
         { make: 'Land Rover', model: 'Defender' },
@@ -125,21 +132,37 @@ test('suggests what was seen on cards, and takes any other text', async ({ exten
       ],
     }),
   );
-  const offered = (field: Locator) =>
-    field.evaluate((input: HTMLInputElement) =>
-      [...(input.list?.options ?? [])].map((option) => option.value),
-    );
-  await expect.poll(() => offered(make)).toEqual(['Land Rover', 'BMW']);
-  await expect.poll(() => offered(model)).toEqual(['Defender', 'X5']);
+  await expect(offered()).toHaveText(['Land Rover Defender', 'BMW X5']);
 
-  // The list of suggestions is the browser's own, outside the page, so a flow can't pick from it.
-  await tabTo(settings, make);
-  await settings.keyboard.type('Land Rover');
-  await expect.poll(() => offered(model)).toEqual(['Defender']);
-  await settings.keyboard.press('Tab');
-  await settings.keyboard.type('Range Rover Velar');
-  await settings.keyboard.press('Enter');
-  await expect(list.getByRole('listitem')).toHaveText([/Land Rover Range Rover Velar/]);
+  await tabTo(popup, search());
+  await popup.keyboard.type('def ROV');
+  await expect(offered()).toHaveText(['Land Rover Defender']);
+  await popup.keyboard.press('Tab');
+  await expect(saved('Add Land Rover Defender')).toBeFocused();
+  await popup.keyboard.press('Enter');
+  await expect(added()).toHaveText('Added Land Rover Defender.');
+  await expect(saved('Land Rover Defender')).toBeFocused();
+  await expect(saved('Land Rover Defender')).toHaveAttribute('aria-expanded', 'true');
+  await expect(popup.getByText('No must-haves yet.')).toBeVisible();
+  await expect(search()).toHaveValue('');
+  await expect(offered()).toHaveText(['BMW X5']);
+
+  // Pressed twice at once: saved once, and alone open.
+  await saved('Add BMW X5').dblclick();
+  await expect(added()).toHaveText('Added BMW X5.');
+  await expect(saved('BMW X5')).toHaveAttribute('aria-expanded', 'true');
+  await expect(saved('Land Rover Defender')).toHaveAttribute('aria-expanded', 'false');
+  await expect(
+    popup.getByRole('list', { name: 'Models', exact: true }).getByRole('button'),
+  ).toHaveText(['Land Rover Defender', 'BMW X5']);
+
+  // The open model and the text in the field come back.
+  await search().fill('vel');
+  await expect(popup.getByText('No model seen on Sytner matches.')).toBeVisible();
+  await popup.close();
+  popup = await extension.open('popup.html');
+  await expect(saved('BMW X5')).toHaveAttribute('aria-expanded', 'true');
+  await expect(search()).toHaveValue('vel');
 });
 
 test('takes no more than 10 models, and says so', async ({ extension }) => {
