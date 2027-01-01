@@ -16,7 +16,7 @@ const mostCards = 100;
  * The car that was sent, with only what a card says, or null when a field is broken. A card can't say a car's options:
  * only its car page can, and only that brings a gone car back.
  */
-function checkCard(sent: unknown): SeenCar | null {
+export function checkCard(sent: unknown): SeenCar | null {
   const { id, make, model, price, variant, year, mileage, dealer } = fieldsOf(sent);
   if (!isCarId(id) || !isText(make) || !isText(model) || !isPrice(price)) return null;
   if (variant !== undefined && typeof variant !== 'string') return null;

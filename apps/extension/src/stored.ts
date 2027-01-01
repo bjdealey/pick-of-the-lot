@@ -10,6 +10,7 @@ import {
   seenLately,
   type Car,
   type CarId,
+  type CarPageResult,
   type MustHave,
   type SavedModel,
   type SeenCar,
@@ -104,6 +105,12 @@ export async function readModels(): Promise<{ models: SavedModel[]; seen: SeenMo
   return { models: parseModels(models), seen: parseSeenModels(seenModels) };
 }
 
+/** What the shortlist is made from. */
+export async function readShortlist() {
+  const { models, cars, settings } = await chrome.storage.local.get(['models', 'cars', 'settings']);
+  return { models: parseModels(models), cars: parseCars(cars), settings: parseSettings(settings) };
+}
+
 /** The model to store: over what was stored for it and for each of its must-haves. */
 function overStored(model: SavedModel, stored: unknown) {
   const before = fieldsOf(stored);
@@ -128,6 +135,10 @@ export const isMileage = (value: unknown): value is number => isFiniteNumber(val
 export const isYear = (value: unknown): value is number =>
   isFiniteNumber(value) && Number.isInteger(value);
 
+/** Whether this is written as a day: YYYY-MM-DD. */
+export const isDay = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
 const timeOrNull = (value: unknown) => (isFiniteNumber(value) ? value : null);
 
 const textOr = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -147,10 +158,7 @@ function parseCar(id: CarId, stored: unknown): Car | null {
     mileage: isMileage(mileage) ? mileage : null,
     price,
     priceExcludesVat: found.priceExcludesVat === true,
-    registeredOn:
-      typeof registeredOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(registeredOn)
-        ? registeredOn
-        : null,
+    registeredOn: isDay(registeredOn) ? registeredOn : null,
     dealer: textOr(found.dealer),
     exDemo: found.exDemo === true,
     reserved: found.reserved === true,
@@ -225,6 +233,33 @@ function storedEntry(stored: unknown, now: number): Record<string, unknown> {
 }
 
 /**
+ * Writes the cars after a page has shown a car of a saved model, and with them what changed in `readTrouble`. A save
+ * that works ends a saving trouble, and one that fails is noted with when the trouble began. Returns the stored cars.
+ */
+async function writeSeenCars(
+  cars: Record<string, unknown>,
+  others: Record<string, unknown>,
+  trouble: Record<string, unknown>,
+  changes: Record<string, unknown>,
+  now: number,
+): Promise<Record<CarId, Car>> {
+  const savingSince = timeOrNull(trouble.savingSince);
+  const saved = {
+    ...others,
+    ...(savingSince !== null && { readTrouble: { ...trouble, ...changes, savingSince: null } }),
+  };
+  try {
+    return parseCars(await writeCars(cars, saved, now));
+  } catch (error) {
+    // This much smaller write may still work, so that the shortlist can say since when.
+    await chrome.storage.local.set({
+      readTrouble: { ...trouble, ...changes, savingSince: savingSince ?? now },
+    });
+    throw error;
+  }
+}
+
+/**
  * For the worker, with what the cards on a page said. Merges the cars of saved models into `cars`, keeps only the
  * names of the others, and notes the troubles that the shortlist tells of, each with when it began. Returns the ids
  * of the cars of saved models, those models, and all the cars then stored.
@@ -252,11 +287,9 @@ export async function saveCards(cards: SeenCar[], unreadable: number, now: numbe
 
   const trouble = fieldsOf(found.readTrouble);
   const cardsSince = timeOrNull(trouble.cardsSince);
-  const savingSince = timeOrNull(trouble.savingSince);
   const changes = {
     ...(cards.length > 0 && cardsSince !== null && { cardsSince: null }),
     ...(cards.length === 0 && unreadable > 0 && cardsSince === null && { cardsSince: now }),
-    ...(ids.size > 0 && savingSince !== null && { savingSince: null }),
   };
   if (Object.keys(changes).length > 0) items.readTrouble = { ...trouble, ...changes };
 
@@ -264,16 +297,52 @@ export async function saveCards(cards: SeenCar[], unreadable: number, now: numbe
     if (Object.keys(items).length > 0) await chrome.storage.local.set(items);
     return { ids: [], models, cars: {} };
   }
-  try {
-    return { ids: [...ids], models, cars: parseCars(await writeCars(cars, items, now)) };
-  } catch (error) {
-    // This much smaller write may still work, so that the shortlist can say since when.
-    const since = savingSince ?? now;
-    await chrome.storage.local.set({
-      readTrouble: { ...trouble, ...changes, savingSince: since },
-    });
-    throw error;
+  const kept = await writeSeenCars(cars, items, trouble, changes, now);
+  return { ids: [...ids], models, cars: kept };
+}
+
+/**
+ * For the worker, with what the car page of this id said. A good read is stored when a saved model matches it. A gone
+ * car that is stored is marked so, and one that isn't a used car is deleted. Notes since when car pages couldn't be
+ * read. Returns the saved models, and the car as it is then stored: null when what the page said was stored for none.
+ */
+export async function saveCarPage(id: CarId, result: CarPageResult, now: number) {
+  const found = await chrome.storage.local.get(['models', 'cars', 'readTrouble']);
+  const models = parseModels(found.models);
+  const cars = { ...fieldsOf(found.cars) };
+  const trouble = fieldsOf(found.readTrouble);
+  const since = timeOrNull(trouble.carPagesSince);
+  const entry = storedEntry(cars[id], now);
+  const stored = parseCar(id, entry);
+  const nothing = { models, car: null };
+
+  if (result.kind === 'car') {
+    const changes = since === null ? {} : { carPagesSince: null };
+    const items: Record<string, unknown> =
+      since === null ? {} : { readTrouble: { ...trouble, ...changes } };
+    if (!matchModel(result.car, models)) {
+      if (since !== null) await chrome.storage.local.set(items);
+      return nothing;
+    }
+    cars[id] = { ...entry, ...mergeCar(stored ?? undefined, result.car, now) };
+    const kept = await writeSeenCars(cars, items, trouble, changes, now);
+    return { models, car: kept[id] ?? null };
   }
+
+  if (result.kind === 'gone' && stored) {
+    const changes = { lastSeenAt: now, goneAt: stored.goneAt ?? now };
+    cars[id] = { ...entry, ...changes };
+    await writeCars(cars, {}, now);
+    return { models, car: { ...stored, ...changes } };
+  }
+  if (result.kind === 'not-used' && Object.hasOwn(cars, id)) {
+    delete cars[id];
+    await writeCars(cars, {}, now);
+  }
+  if (result.kind === 'unreadable' && since === null) {
+    await chrome.storage.local.set({ readTrouble: { ...trouble, carPagesSince: now } });
+  }
+  return nothing;
 }
 
 /** The stored cars that match a saved model, each as it is in storage. */

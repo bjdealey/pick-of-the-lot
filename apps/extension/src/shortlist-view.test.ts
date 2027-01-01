@@ -1,0 +1,314 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Car, SavedModel } from '@pick-of-the-lot/shared';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { setUp } from './shortlist-view.ts';
+
+/** What is in storage. The page only reads it. */
+let stored: Record<string, unknown> = {};
+const get = vi.fn();
+const openOptionsPage = vi.fn();
+let changed: (changes: Record<string, unknown>, area: string) => void;
+
+const html = readFileSync(join(import.meta.dirname, 'shortlist.html'), 'utf8');
+
+const now = Date.parse('2026-12-31T12:00:00Z');
+const day = 24 * 60 * 60 * 1000;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.useFakeTimers({ toFake: ['Date'], now });
+  stored = {};
+  get.mockImplementation(async () => structuredClone(stored));
+  openOptionsPage.mockResolvedValue(undefined);
+  vi.stubGlobal('chrome', {
+    storage: {
+      local: { get },
+      onChanged: { addListener: (listener: typeof changed) => (changed = listener) },
+    },
+    runtime: { openOptionsPage },
+  });
+  document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const x5: SavedModel = { id: 'one', make: 'BMW', model: 'X5', mustHaves: [] };
+const a4: SavedModel = { id: 'two', make: 'Audi', model: 'A4', mustHaves: [] };
+
+const idOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+function car(n: number, facts: Partial<Car> = {}): Car {
+  return {
+    id: idOf(n),
+    make: 'BMW',
+    model: 'X5 ESTATE',
+    variant: `Car ${n}`,
+    year: 2024,
+    mileage: 10_000,
+    price: 40_000,
+    priceExcludesVat: false,
+    registeredOn: null,
+    dealer: 'Sytner Leicester',
+    exDemo: false,
+    reserved: false,
+    options: null,
+    firstSeenAt: now,
+    lastSeenAt: now,
+    readAt: null,
+    goneAt: null,
+    removedByUser: false,
+    ...facts,
+  };
+}
+
+function store(cars: Car[], models: SavedModel[] = [x5, a4]): void {
+  stored = { models, cars: Object.fromEntries(cars.map((each) => [each.id, each])) };
+}
+
+const byId = <Found extends HTMLElement = HTMLElement>(id: string) =>
+  document.getElementById(id) as Found;
+const articles = () => [...byId('cars').querySelectorAll('article')];
+const titles = () => articles().map((each) => each.querySelector('h2')?.textContent);
+const links = () => [...byId('cars').querySelectorAll('a')];
+const filter = () => byId<HTMLSelectElement>('model');
+const status = () => byId('status').textContent;
+const facts = (article: Element) =>
+  Object.fromEntries(
+    [...article.querySelectorAll('dt')].map((dt) => [
+      dt.textContent,
+      dt.nextElementSibling?.textContent,
+    ]),
+  );
+const texts = (within: Element, selector: string) =>
+  [...within.querySelectorAll(selector)].map((each) => each.textContent);
+const reasons = (article: Element) => texts(article, 'ul[aria-label="Reasons"] li');
+const score = (article: Element) => article.querySelector('.score')?.textContent;
+
+function choose(value: string): void {
+  filter().value = value;
+  filter().dispatchEvent(new Event('change'));
+}
+
+test("shows each car's facts, rounded score and reasons", async () => {
+  // Registered 2024-09-30 with 42,909 miles: the spec's worked example.
+  store([
+    car(1, {
+      variant: 'xDrive30d M Sport 5dr Auto',
+      mileage: 42_909,
+      price: 39_950,
+      registeredOn: '2024-09-30',
+      lastSeenAt: now - 2 * day,
+    }),
+  ]);
+  await setUp(document);
+
+  const [shown] = articles();
+  expect(titles()).toEqual(['BMW X5 ESTATE xDrive30d M Sport 5dr Auto']);
+  expect(facts(shown!)).toEqual({
+    'Year:': '2024',
+    'Mileage:': '42,909 miles',
+    'Price:': '£39,950',
+    'Dealer:': 'Sytner Leicester',
+    'Last seen:': '29 December 2026',
+  });
+  expect(score(shown!)).toBe('Score: 54 out of 100');
+  expect(reasons(shown!)).toEqual([
+    'About 19,000 miles a year: heavy',
+    'Too few similar cars to compare (0 seen)',
+  ]);
+});
+
+test("says what isn't listed, and why a must-have costs points", async () => {
+  const wanting = { ...x5, mustHaves: [{ name: 'Tow bar', wordings: ['Tow bar'] }] };
+  store([car(1, { variant: '', year: null, mileage: null, dealer: '' })], [wanting]);
+  await setUp(document);
+
+  const [shown] = articles();
+  expect(titles()).toEqual(['BMW X5 ESTATE']);
+  expect(facts(shown!)).toMatchObject({
+    'Year:': 'Not listed',
+    'Mileage:': 'Not listed',
+    'Dealer:': 'Not listed',
+  });
+  expect(score(shown!)).toBe('Score: 85 out of 100');
+  expect(reasons(shown!)).toEqual([
+    'Mileage not listed',
+    "Can't be compared without its mileage and age",
+    'Options not read yet. Open the car to check.',
+  ]);
+});
+
+test('lists the cars of all saved models, best first', async () => {
+  store([
+    car(1, { mileage: 60_000 }),
+    car(2, { make: 'Audi', model: 'A4 SALOON', price: 30_000 }),
+    car(3),
+    car(4, { make: 'Ford', model: 'PUMA' }),
+  ]);
+  await setUp(document);
+
+  // 2 and 3 score the same, so the cheaper one is first. No saved model matches 4.
+  expect(titles()).toEqual(['Audi A4 SALOON Car 2', 'BMW X5 ESTATE Car 3', 'BMW X5 ESTATE Car 1']);
+});
+
+test("doesn't list gone cars, removed cars or those unseen for 30 days", async () => {
+  store([
+    car(1, { goneAt: now }),
+    car(2, { removedByUser: true }),
+    car(3, { lastSeenAt: now - 30 * day }),
+    car(4, { lastSeenAt: now - 31 * day }),
+    car(5, { lastSeenAt: now - 30 * day + 1 }),
+  ]);
+  await setUp(document);
+
+  expect(titles()).toEqual(['BMW X5 ESTATE Car 5']);
+});
+
+test('compares the price with stored cars that are not listed, such as removed ones', async () => {
+  const removed = [2, 3, 4, 5, 6].map((n) => car(n, { variant: 'Car 1', removedByUser: true }));
+  store([car(1), ...removed]);
+  await setUp(document);
+
+  expect(reasons(articles()[0]!)).toContain('Priced like 5 similar cars');
+});
+
+test('narrows the list to one model, and back to all', async () => {
+  store([car(1), car(2, { make: 'Audi', model: 'A4' })]);
+  await setUp(document);
+  expect(texts(filter(), 'option')).toEqual(['All models', 'BMW X5', 'Audi A4']);
+  expect(titles()).toHaveLength(2);
+
+  choose('two');
+  expect(titles()).toEqual(['Audi A4 Car 2']);
+  choose('one');
+  expect(titles()).toEqual(['BMW X5 ESTATE Car 1']);
+  choose('');
+  expect(titles()).toHaveLength(2);
+});
+
+test('gives a car to the longest model that it matches', async () => {
+  const x5m = { ...x5, id: 'three', model: 'X5 M' };
+  store([car(1), car(2, { model: 'X5 M ESTATE' })], [x5, x5m]);
+  await setUp(document);
+
+  choose('one');
+  expect(titles()).toEqual(['BMW X5 ESTATE Car 1']);
+  choose('three');
+  expect(titles()).toEqual(['BMW X5 M ESTATE Car 2']);
+});
+
+test('opens a car page in a new tab, at an address built from the id', async () => {
+  store([car(1)]);
+  await setUp(document);
+
+  const [link] = links();
+  expect(link?.getAttribute('href')).toBe(`https://www.sytner.co.uk/vehicle-details/${idOf(1)}`);
+  expect(link?.target).toBe('_blank');
+  expect(link?.rel).toBe('noopener noreferrer');
+});
+
+test("doesn't list an entry whose id isn't a checked one", async () => {
+  store([]);
+  stored.cars = { '../account': { ...car(1), id: '../account' } };
+  await setUp(document);
+
+  expect(titles()).toEqual([]);
+});
+
+test('puts text from the site in as text, never as markup', async () => {
+  const markup = '<img src="https://example.com/x.png" alt="">';
+  store([car(1, { variant: markup, dealer: markup })]);
+  await setUp(document);
+
+  expect(titles()).toEqual([`BMW X5 ESTATE ${markup}`]);
+  expect(facts(articles()[0]!)['Dealer:']).toBe(markup);
+  expect(byId('cars').querySelector('img')).toBeNull();
+});
+
+test('notes an ex-demonstrator and a reserved car, without changing the score', async () => {
+  store([car(1), car(2, { exDemo: true, reserved: true })]);
+  await setUp(document);
+
+  const [plain, noted] = articles();
+  expect(texts(plain!, '.note')).toEqual([]);
+  expect(texts(noted!, '.note')).toEqual(['Ex-demonstrator', 'Reserved']);
+  expect(score(noted!)).toBe(score(plain!));
+});
+
+test('follows changes in storage, and keeps the chosen model', async () => {
+  store([car(1)]);
+  await setUp(document);
+  choose('one');
+
+  store([car(1), car(2, { mileage: 60_000 }), car(3, { make: 'Audi', model: 'A4' })]);
+  changed({ cars: {} }, 'local');
+  await vi.waitFor(() => expect(titles()).toEqual(['BMW X5 ESTATE Car 1', 'BMW X5 ESTATE Car 2']));
+  expect(filter().value).toBe('one');
+
+  // The chosen model is removed in Settings.
+  store([car(3, { make: 'Audi', model: 'A4' })], [a4]);
+  changed({ models: {} }, 'local');
+  await vi.waitFor(() => expect(titles()).toEqual(['Audi A4 Car 3']));
+  expect(filter().value).toBe('');
+  expect(texts(filter(), 'option')).toEqual(['All models', 'Audi A4']);
+});
+
+test('judges by the mileage numbers as soon as they change', async () => {
+  store([car(1, { mileage: 42_909, registeredOn: '2024-09-30' })]);
+  await setUp(document);
+  expect(reasons(articles()[0]!)).toContain('About 19,000 miles a year: heavy');
+
+  stored.settings = { normalMiles: 20_000, heavyMiles: 30_000 };
+  changed({ settings: {} }, 'local');
+  await vi.waitFor(() =>
+    expect(reasons(articles()[0]!)).toContain('About 19,000 miles a year: normal'),
+  );
+});
+
+test("doesn't read again for a change that it doesn't show", async () => {
+  await setUp(document);
+  get.mockClear();
+
+  changed({ seenModels: {} }, 'local');
+  changed({ cars: {} }, 'sync');
+  expect(get).not.toHaveBeenCalled();
+});
+
+test('keeps the focus on a car when the list is made again', async () => {
+  store([car(1), car(2, { mileage: 60_000 })]);
+  await setUp(document);
+  links()[1]?.focus();
+
+  store([car(1), car(2, { mileage: 60_000, dealer: 'Sytner Nottingham' })]);
+  changed({ cars: {} }, 'local');
+  await vi.waitFor(() => expect(facts(articles()[1]!)['Dealer:']).toBe('Sytner Nottingham'));
+  expect(document.activeElement).toBe(links()[1]);
+});
+
+test('has a Settings button that opens Settings', async () => {
+  await setUp(document);
+  byId('open-settings').click();
+
+  expect(openOptionsPage).toHaveBeenCalledOnce();
+});
+
+test("says when the cars can't be read, and still opens Settings", async () => {
+  get.mockRejectedValue(new Error('broken'));
+  await setUp(document);
+
+  expect(status()).toBe("Your cars couldn't be read. Reload this page to try again.");
+  byId('open-settings').click();
+  expect(openOptionsPage).toHaveBeenCalledOnce();
+});
+
+test("says when Settings can't be opened", async () => {
+  openOptionsPage.mockRejectedValue(new Error('no page'));
+  await setUp(document);
+  byId('open-settings').click();
+
+  await vi.waitFor(() => expect(status()).toBe("Settings couldn't be opened."));
+});

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pick of the Lot shortlist</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 48rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        overflow-wrap: anywhere;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+      }
+      select,
+      button {
+        font: inherit;
+        max-width: 100%;
+      }
+      #cars > li {
+        margin: 1.5rem 0;
+      }
+      h2 {
+        margin: 0;
+        font-size: 1.125rem;
+      }
+      article p {
+        margin: 0.25rem 0;
+      }
+      .score,
+      .note {
+        font-weight: bold;
+      }
+      dl {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 1.5rem;
+        margin: 0.25rem 0;
+      }
+      dt,
+      dd {
+        display: inline;
+        margin: 0;
+      }
+      article ul {
+        margin: 0.25rem 0;
+        padding-left: 1.25rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Shortlist</h1>
+        <button type="button" id="open-settings">Settings</button>
+      </header>
+      <p id="status" role="status"></p>
+      <p>
+        <label for="model">Model</label>
+        <select id="model">
+          <option value="">All models</option>
+        </select>
+      </p>
+      <ol id="cars" aria-label="Cars, best first"></ol>
+    </main>
+    <script type="module" src="./shortlist.ts"></script>
+  </body>
+</html>

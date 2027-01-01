@@ -42,5 +42,8 @@ export const scoreRules = {
 /** How many different option lines make a list full enough to tell what's missing. */
 export const fullSpecLines = 15;
 
+/** The most option lines stored for a car, and characters of each, so that one odd page can't fill the storage. */
+export const optionLimits = { lines: 300, length: 300 } as const;
+
 /** The most models the user can follow, must-haves a model can have, and wordings a must-have can have. */
 export const modelLimits = { models: 10, mustHaves: 20, wordings: 10 } as const;
