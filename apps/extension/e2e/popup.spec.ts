@@ -1,4 +1,5 @@
 import { expect, test, type Extension } from './factory/extension.ts';
+import { resize } from './setup.ts';
 
 type Page = Awaited<ReturnType<Extension['open']>>;
 
@@ -138,7 +139,7 @@ test('switches screens with the buttons in the header, and says which is open @s
 
 test('in a tab is 760 wide, centred and as high as the window', async ({ extension }) => {
   const page = await openTab(extension);
-  await page.setViewportSize({ width: 1200, height: 800 });
+  await resize(page, { width: 1200, height: 800 });
 
   expect(await scrolled(page, 'tab')).toMatchObject({
     header: { top: 0, left: 220, width: 760 },
@@ -159,7 +160,7 @@ test('scrolls only what is under the header, also in less height', async ({ exte
   });
 
   // Less height again, with the wheel, in a tab's window.
-  await tab.setViewportSize({ width: 760, height: 300 });
+  await resize(tab, { width: 760, height: 300 });
   await fill(tab, 'tab');
   await tab.locator('main').hover();
   await tab.mouse.wheel(0, 500);

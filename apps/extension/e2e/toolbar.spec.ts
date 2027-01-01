@@ -1,4 +1,5 @@
 import { expect, test, type Extension } from './factory/extension.ts';
+import { resize } from './setup.ts';
 
 type Page = Awaited<ReturnType<Extension['open']>>;
 
@@ -88,7 +89,7 @@ test('opens the same popup in a tab as the options page', async ({ extension }) 
   await expect(page.getByRole('heading', { level: 1, name: 'Pick of the Lot' })).toBeVisible();
   // With no saved model, the popup opens on Setup.
   await expect(page.getByRole('heading', { level: 2, name: 'Setup' })).toBeVisible();
-  await page.setViewportSize({ width: 1200, height: 800 });
+  await resize(page, { width: 1200, height: 800 });
   expect(await page.getByRole('banner').boundingBox()).toMatchObject({ x: 220, width: 760 });
 });
 

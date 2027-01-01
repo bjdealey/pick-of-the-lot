@@ -1,4 +1,5 @@
 import { expect, test, type Extension } from './factory/extension.ts';
+import { resize } from './setup.ts';
 
 type Page = Awaited<ReturnType<Extension['open']>>;
 
@@ -127,7 +128,7 @@ test('presses and releases them by keyboard, one straight after another', async 
   await expect(button('Tow bar')).toBeFocused();
 
   // Zoomed, they wrap, and none moves as it is pressed.
-  await popup.setViewportSize({ width: 380, height: 560 });
+  await resize(popup, { width: 380, height: 560 });
   expect(await overflow(popup)).toBe(0);
   const places = () =>
     usual.getByRole('button').evaluateAll((buttons) =>
