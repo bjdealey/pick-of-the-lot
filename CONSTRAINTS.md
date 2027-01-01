@@ -1,7 +1,7 @@
 # Constraints: Pick of the Lot
 
 Every change must respect these. A change that can't is blocked and explained, not worked around.
-Last reviewed: 2026-12-31.
+Last reviewed: 2027-01-01.
 
 ## Floor
 
@@ -18,7 +18,7 @@ Last reviewed: 2026-12-31.
 ## Access to Sytner
 
 - Only `https://www.sytner.co.uk/*`, and no permission beyond those in `.factory/product.json`. V1 uses only `storage`.
-- The extension makes no request at all: not from the worker, a page or a content script.
+- The extension makes no request at all: not from the worker, a page or a content script, and not through a style, a picture or a font that it adds to a page.
 
 ## Security and privacy
 
@@ -31,14 +31,16 @@ Last reviewed: 2026-12-31.
 
 ## Numbers
 
-| What           | Limit                                                                          | Why                                   | Checked by                 |
-| -------------- | ------------------------------------------------------------------------------ | ------------------------------------- | -------------------------- |
-| Types and lint | 0 errors                                                                       | The template's bar                    | `pnpm factory:check`       |
-| Package        | 0 problems                                                                     | What the owner approved               | `check-package.mjs`, in CI |
-| Judging a list | 1,000 cars in under 200 ms in Node                                             | The shortlist opens without a wait    | a unit test, `pnpm test`   |
-| Reading cards  | Changes are gathered for 300 ms, and only new or changed cards are read        | Sytner's page must stay smooth        | a unit test, `pnpm test`   |
-| Stored cars    | 1,000 at most and `cars` under 8 MB as JSON, least recently seen deleted first | Under the 10 MB that `storage` allows | a unit test, `pnpm test`   |
-| Option lines   | 300 for each car, 300 characters for each                                      | One odd page can't fill the storage   | a unit test, `pnpm test`   |
+| What           | Limit                                                                          | Why                                                        | Checked by                 |
+| -------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------- | -------------------------- |
+| Types and lint | 0 errors                                                                       | The template's bar                                         | `pnpm factory:check`       |
+| Package        | 0 problems                                                                     | What the owner approved                                    | `check-package.mjs`, in CI |
+| Judging a list | 1,000 cars in under 200 ms in Node                                             | The shortlist opens without a wait                         | a unit test, `pnpm test`   |
+| Reading cards  | Changes are gathered for 300 ms, and only new or changed cards are read        | Sytner's page must stay smooth                             | a unit test, `pnpm test`   |
+| Stored cars    | 1,000 at most and `cars` under 8 MB as JSON, least recently seen deleted first | Under the 10 MB that `storage` allows                      | a unit test, `pnpm test`   |
+| Option lines   | 300 for each car, 300 characters for each                                      | One odd page can't fill the storage                        | a unit test, `pnpm test`   |
+| Popup          | 760 by 560 pixels, and no sideways scrolling from 380 pixels wide              | A browser allows 800 by 600, and half of that at 200% zoom | a flow, `pnpm e2e`         |
+| Opening        | The first row is there within 1 second with 1,000 stored cars                  | It opens many times in a visit                             | a flow, `pnpm e2e`         |
 
 ## Tests
 
@@ -47,7 +49,7 @@ Last reviewed: 2026-12-31.
 
 ## Accessibility
 
-- WCAG 2.2 AA for the extension's own pages, labels and note: keyboard, visible focus, names, 4.5:1 contrast, 200%
+- WCAG 2.2 AA for the extension's popup, labels and note: keyboard, visible focus, names, 4.5:1 contrast for text and 3:1 for the edge of a control, targets of 24 by 24 pixels, 200%
   zoom without sideways scrolling, and no meaning by colour alone. Reviewed in each PR that changes a screen, and
   tested in the flows by role and name.
 
@@ -55,6 +57,7 @@ Last reviewed: 2026-12-31.
 
 - A later version reads what an earlier one stored, and an earlier one still works with what a later one stored, since
   the user can go back by hand. Fields are added, never renamed, removed or given a new meaning.
+- `chrome.storage.session` holds only what may be lost: where the user was in the popup, and the ids in ADR 0002. A saved model, a car or a setting is never only there.
 
 ## Cost
 
