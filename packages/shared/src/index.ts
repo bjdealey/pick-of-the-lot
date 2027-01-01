@@ -12,6 +12,7 @@ export function slugify(text: string): string {
 }
 
 export * from './car-page.ts';
+export * from './compare.ts';
 export * from './constants.ts';
 export * from './judge.ts';
 export * from './labels.ts';
