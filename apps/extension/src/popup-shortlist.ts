@@ -19,7 +19,8 @@ import {
 import { giveTone } from './looks.ts';
 import { carLink, find, maker, nameOf, send } from './page.ts';
 import { setUp as setUpCompare } from './popup-compare.ts';
-import { mostTicked, orders, type OpenedPopup } from './popup-view.ts';
+import type { OpenedScreens } from './popup-screens.ts';
+import { mostTicked, orders } from './popup-view.ts';
 import { readShortlist } from './stored.ts';
 
 // The popup's Shortlist: a row for each car of the saved models, in the chosen order, of all models or of one.
@@ -83,10 +84,11 @@ const controlFor = (action: string) => `[data-action="${action}"]`;
 
 /**
  * Fills the popup's Shortlist in from what is stored, and keeps it so. The order, the model, which rows are open,
- * which cars are ticked and whether the hidden and the removed cars are shown are kept too.
+ * which cars are ticked and whether the hidden and the removed cars are shown are kept too. Once the first rows
+ * are there, the list is scrolled back to where it was left.
  */
-export async function setUp(page: Document, popup: OpenedPopup): Promise<void> {
-  const { view, keep } = popup;
+export async function setUp(page: Document, popup: OpenedScreens): Promise<void> {
+  const { view, keep, place } = popup;
   const comparison = setUpCompare(page, popup);
   const heading = find<HTMLElement>(page, '#shortlist-heading');
   const status = find(page, '#status');
@@ -497,12 +499,15 @@ export async function setUp(page: Document, popup: OpenedPopup): Promise<void> {
       ranked = rankCars(shown, models, all, stored.settings, now);
       // Of all models: a row stays open while the list is narrowed to another one.
       leaveOutGone(ranked);
+      const first = !read;
       read = true;
       showModels();
       showCars();
       status.textContent = '';
       const pressed = page.activeElement === tryAgain;
       tryAgain.hidden = true;
+      if (first) place.putBack();
+      // After Try again the heading comes into sight, wherever the list was.
       if (pressed) heading.focus();
     } catch {
       if (mine === latest) {

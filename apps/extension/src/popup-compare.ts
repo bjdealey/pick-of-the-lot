@@ -1,8 +1,7 @@
 import { compare, inOrder, type Comparison, type Ranked } from '@pick-of-the-lot/shared';
 import { giveTone } from './looks.ts';
 import { carLink, find, maker } from './page.ts';
-import { showScreen } from './popup-screens.ts';
-import type { OpenedPopup } from './popup-view.ts';
+import { showScreen, type OpenedScreens } from './popup-screens.ts';
 
 // The popup's comparison: the button in the bar that opens it, and a table with a column for each ticked car,
 // with the best of each row marked. Back returns to the shortlist, and so does the popup by itself when fewer
@@ -21,7 +20,7 @@ export interface ComparisonScreen {
   unreadable(): void;
 }
 
-export function setUp(page: Document, { view, keep }: OpenedPopup): ComparisonScreen {
+export function setUp(page: Document, { keep, place }: OpenedScreens): ComparisonScreen {
   const main = find<HTMLElement>(page, 'main');
   const screen = find<HTMLElement>(page, '#compare');
   const heading = find<HTMLElement>(page, '#compare-heading');
@@ -31,8 +30,6 @@ export function setUp(page: Document, { view, keep }: OpenedPopup): ComparisonSc
   const { element } = maker(page);
 
   let cars: Ranked[] = [];
-  /** How far the shortlist was scrolled when it was left for the comparison. */
-  let { scroll } = view;
 
   /** A cell that says what it heads, so that a screen reader reads that out with each cell of it. */
   function headerOf(scope: 'col' | 'row', content: Node | string) {
@@ -84,7 +81,7 @@ export function setUp(page: Document, { view, keep }: OpenedPopup): ComparisonSc
 
   function showShortlist(): void {
     showScreen(page, 'shortlist');
-    main.scrollTop = scroll;
+    place.putBack();
   }
 
   /** To the shortlist as it was left. */
@@ -101,8 +98,9 @@ export function setUp(page: Document, { view, keep }: OpenedPopup): ComparisonSc
   }
 
   open.addEventListener('click', () => {
-    scroll = main.scrollTop;
-    keep({ screen: 'compare', scroll });
+    place.note();
+    // Kept at once with the screen: a popup that closes now doesn't wait for the scrolling to be gathered.
+    keep({ screen: 'compare', scroll: main.scrollTop });
     draw();
     showScreen(page, 'compare');
     main.scrollTop = 0;

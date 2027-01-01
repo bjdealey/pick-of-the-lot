@@ -314,6 +314,11 @@ main {
   overflow-clip-margin: var(--step);
 }
 
+/* Once the list has been scrolled: a position in it then has the real height of every row above. */
+.laid-out .rows article {
+  content-visibility: visible;
+}
+
 .rows p {
   margin: 0;
 }
