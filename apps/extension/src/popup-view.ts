@@ -11,6 +11,8 @@ export const orders: readonly Order[] = ['best', 'price', 'mileage', 'newest', '
 export const mostTicked = 3;
 const mostDrafts = 50;
 const longestDraft = 2_000;
+/** The longest that the shortlist's scrolling is gathered before it's kept, in milliseconds. */
+const scrollGatheredFor = 200;
 
 export type Screen = (typeof screens)[number];
 
@@ -156,6 +158,37 @@ export function draftsOf(opened: PopupView, keep: (change: ViewChange) => void):
     },
     drop(name) {
       if (drafts.delete(name)) write();
+    },
+  };
+}
+
+/** How far the shortlist is scrolled, in pixels. */
+export interface Scroll {
+  /** Where it was last said to be, whether or not that is kept yet. */
+  get(): number;
+  /** Takes where it is now. */
+  set(top: number): void;
+}
+
+/**
+ * The scroll position of the view that the popup opened with. It changes many times a second, so what comes within
+ * 200 ms of a change is written with it, once. The wait isn't started again by what comes meanwhile: scrolling
+ * that goes on is still kept.
+ */
+export function scrollOf(opened: PopupView, keep: (change: ViewChange) => void): Scroll {
+  let scroll = opened.scroll;
+  let gathering = false;
+  return {
+    get: () => scroll,
+    set(top) {
+      if (top === scroll) return;
+      scroll = top;
+      if (gathering) return;
+      gathering = true;
+      setTimeout(() => {
+        gathering = false;
+        keep({ scroll });
+      }, scrollGatheredFor);
     },
   };
 }

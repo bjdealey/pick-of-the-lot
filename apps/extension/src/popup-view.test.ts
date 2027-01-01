@@ -1,5 +1,5 @@
-import { beforeEach, expect, test, vi } from 'vitest';
-import { keeperOf, parsePopupView, readPopupView } from './popup-view.ts';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { keeperOf, parsePopupView, readPopupView, scrollOf } from './popup-view.ts';
 
 /** The view with the default for everything. */
 const usual = {
@@ -42,6 +42,10 @@ beforeEach(() => {
   vi.stubGlobal('chrome', {
     storage: { session: { get, set }, local: { get: localGet, set: localSet } },
   });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 test.each([undefined, null, 7, 'setup', true, [], [full], {}])(
@@ -211,4 +215,67 @@ test('goes on when a write is refused', async () => {
   keep({ screen: 'shortlist' });
 
   expect(set).toHaveBeenCalledTimes(2);
+});
+
+/** The scroll positions that were written, in order. */
+const written = () =>
+  (set.mock.calls as unknown as [{ popupView: { scroll: number } }][]).map(
+    ([items]) => items.popupView.scroll,
+  );
+
+/** The shortlist's scrolling as the popup opens with this kept, on a clock that the test moves. */
+function scrolling(stored: unknown = undefined) {
+  vi.useFakeTimers();
+  const view = parsePopupView(stored);
+  const keep = keeperOf(view);
+  return { keep, scroll: scrollOf(view, keep) };
+}
+
+test('starts at the scroll position that was kept', () => {
+  expect(scrolling(full).scroll.get()).toBe(250);
+});
+
+test('gathers the scrolling for 200 ms, and keeps where it got to', () => {
+  const { scroll } = scrolling();
+
+  scroll.set(10);
+  vi.advanceTimersByTime(150);
+  scroll.set(40);
+  vi.advanceTimersByTime(49);
+  expect(scroll.get()).toBe(40);
+  expect(set).not.toHaveBeenCalled();
+
+  vi.advanceTimersByTime(1);
+  expect(written()).toEqual([40]);
+});
+
+test('does not put the write off while the scrolling goes on', () => {
+  const { scroll } = scrolling();
+
+  // Every 50 ms for a second, so that it never stops for 200.
+  for (let step = 1; step <= 20; step += 1) {
+    scroll.set(step);
+    vi.advanceTimersByTime(50);
+  }
+
+  expect(written()).toEqual([4, 8, 12, 16, 20]);
+});
+
+test('writes nothing while the scroll position stays where it was', () => {
+  const { scroll } = scrolling(full);
+
+  scroll.set(250);
+  vi.advanceTimersByTime(1_000);
+
+  expect(set).not.toHaveBeenCalled();
+});
+
+test('writes the gathered scroll position with what else has changed meanwhile', () => {
+  const { keep, scroll } = scrolling(full);
+
+  scroll.set(300);
+  keep({ order: 'price' });
+  vi.advanceTimersByTime(200);
+
+  expect(set).toHaveBeenLastCalledWith({ popupView: { ...full, order: 'price', scroll: 300 } });
 });

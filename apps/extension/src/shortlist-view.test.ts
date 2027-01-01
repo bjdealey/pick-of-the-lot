@@ -640,6 +640,33 @@ test('says nothing of what to do before what is stored has been read', async () 
   expect(shown('no-cars')).toBe(false);
 });
 
+test('scrolls back to where the list was once its rows are there, and only then', async () => {
+  store([car(1), car(2)]);
+  kept = { popupView: { screen: 'shortlist', scroll: 300 } };
+  let read = () => {};
+  get.mockImplementationOnce(async () => {
+    await new Promise<void>((done) => (read = done));
+    return structuredClone(stored);
+  });
+  const opened = await openPopup(document);
+  const filled = setUpRows(document, opened);
+  const main = document.querySelector('main')!;
+  expect(main.scrollTop).toBe(0);
+
+  read();
+  await filled;
+  expect(titles()).toHaveLength(2);
+  expect(main.scrollTop).toBe(300);
+
+  // The rows are made again as a car is seen, and the list stays where the user has it by then.
+  main.scrollTop = 50;
+  main.dispatchEvent(new Event('scroll'));
+  store([car(1), car(2), car(3)]);
+  changed({ cars: {} }, 'local');
+  await vi.waitFor(() => expect(titles()).toHaveLength(3));
+  expect(main.scrollTop).toBe(50);
+});
+
 const wants = (...names: string[]) => names.map((name) => ({ name, wordings: [name] }));
 const picky = { ...x5, mustHaves: wants('Panoramic roof', 'Tow bar') };
 
