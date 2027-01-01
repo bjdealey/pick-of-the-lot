@@ -12,6 +12,14 @@ export interface CardsRead {
 /** Each card in Sytner's results. */
 export const cardSelector = 'article[data-vehicle-id]';
 
+/** The attributes of a card that are read. The rest of what is read is its text. */
+export const cardAttributes = [
+  'data-vehicle-id',
+  'data-vehicle-make',
+  'data-vehicle-model',
+  'data-vehicle-price',
+];
+
 /** A car with fewer miles is taken as new. */
 const usedFromMiles = 100;
 

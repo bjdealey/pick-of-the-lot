@@ -54,7 +54,7 @@ afterEach(() => {
 
 test('sends the cards, and how many could not be read', async () => {
   show(card(1), card(2, { price: 'POA' }), card(3, { miles: '10' }));
-  await labelCards(document);
+  await labelCards(cards());
   expect(sendMessage.mock.calls).toEqual([
     [
       {
@@ -69,7 +69,7 @@ test('sends the cards, and how many could not be read', async () => {
 test('puts each card its labels, as a named list in a shadow root', async () => {
   labelled = { [idOf(1)]: heavy, [idOf(2)]: [{ kind: 'missing', name: 'Tow bar', more: 2 }] };
   show(card(1), card(2));
-  await labelCards(document);
+  await labelCards(cards());
   const [first, second] = cards();
   expect(labelsOf(first!)).toEqual(['Heavy miles', 'Open to check options']);
   expect(labelsOf(second!)).toEqual(['Missing: Tow bar +2']);
@@ -81,7 +81,7 @@ test('adds nothing to a card without labels, of another model or that can not be
   labelled = { [idOf(1)]: heavy, [idOf(3)]: [] };
   // The second can't be read, though it has the id of a car that gets labels.
   show(card(1), card(1, { price: 'POA' }), card(2), card(3), card(1, { miles: '10' }));
-  await labelCards(document);
+  await labelCards(cards());
   expect(cards().map((element) => hostOf(element) !== null)).toEqual([
     true,
     false,
@@ -95,7 +95,7 @@ test('puts the labels after all that a card has, and moves nothing', async () =>
   labelled = { [idOf(1)]: heavy, [idOf(2)]: heavy };
   show(card(1), card(2));
   const before = cards().map((element) => [element, ...element.children]);
-  await labelCards(document);
+  await labelCards(cards());
   const after = cards();
   expect(after).toEqual(before.map(([element]) => element));
   after.forEach((element, index) => {
@@ -107,7 +107,7 @@ test('shows a name from Settings as text, never as markup', async () => {
   const name = '<img src="x" onerror="alert(1)">';
   labelled = { [idOf(1)]: [{ kind: 'not-listed', name, more: 0 }] };
   show(card(1));
-  await labelCards(document);
+  await labelCards(cards());
   expect(labelsOf(cards()[0]!)).toEqual([`Not listed: ${name}`]);
   expect(hostOf(cards()[0]!)!.shadowRoot!.querySelector('img')).toBeNull();
 });
@@ -116,7 +116,7 @@ test('sends more than 100 cards in messages of at most 100, and counts the unrea
   const numbers = Array.from({ length: 250 }, (_, n) => n);
   labelled = Object.fromEntries(numbers.map((n) => [idOf(n), heavy]));
   show(...numbers.map((n) => card(n)), card(999, { price: 'POA' }));
-  await labelCards(document);
+  await labelCards(cards());
   const sent = sendMessage.mock.calls.map(([message]) => message);
   expect(sent.map(({ cars }) => cars.length)).toEqual([100, 100, 50]);
   expect(sent.map(({ unreadable }) => unreadable)).toEqual([1, 0, 0]);
@@ -126,7 +126,7 @@ test('sends more than 100 cards in messages of at most 100, and counts the unrea
 
 test('still tells of a page where no card can be read', async () => {
   show(card(1, { price: 'POA' }));
-  await labelCards(document);
+  await labelCards(cards());
   expect(sendMessage.mock.calls).toEqual([[{ type: 'cards-seen', cars: [], unreadable: 1 }]]);
 });
 
@@ -140,7 +140,7 @@ test.each([
   ],
 ])('sends nothing from a page that %s', async (_, html) => {
   show(html);
-  await labelCards(document);
+  await labelCards(cards());
   expect(sendMessage).not.toHaveBeenCalled();
 });
 
@@ -152,7 +152,7 @@ test.each<[string, () => Promise<never>]>([
   sendMessage.mockImplementation(fails);
   show(...Array.from({ length: 101 }, (_, n) => card(n)));
   const before = document.body.innerHTML;
-  await expect(labelCards(document)).resolves.toBeUndefined();
+  await expect(labelCards(cards())).resolves.toBeUndefined();
   expect(document.body.innerHTML).toBe(before);
   expect(sendMessage).toHaveBeenCalledTimes(1);
 });
