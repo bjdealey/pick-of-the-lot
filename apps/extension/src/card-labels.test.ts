@@ -41,6 +41,7 @@ const cards = () => [...document.querySelectorAll('article')];
 const troubles = () => [...document.querySelectorAll('pick-of-the-lot-trouble')];
 const troubleRoot = () => troubles()[0]!.shadowRoot!;
 const hostOf = (element: Element) => element.querySelector('pick-of-the-lot-labels');
+const itemsOf = (element: Element) => [...hostOf(element)!.shadowRoot!.querySelectorAll('li')];
 const labelsOf = (element: Element) =>
   [...(hostOf(element)?.shadowRoot?.querySelectorAll('li') ?? [])].map((item) => item.textContent);
 
@@ -79,6 +80,53 @@ test('puts each card its labels, as a named list in a shadow root', async () => 
   expect(labelsOf(second!)).toEqual(['Missing: Tow bar +2']);
   const list = hostOf(first!)!.shadowRoot!.querySelector('ul');
   expect(list?.getAttribute('aria-label')).toBe('Pick of the Lot');
+});
+
+test("starts the strip with the product's name, in Arial and at 12 pixels", async () => {
+  labelled = { [idOf(1)]: heavy };
+  show(card(1));
+  await labelCards(cards());
+  const root = hostOf(cards()[0]!)!.shadowRoot!;
+  const name = root.querySelector('ul')!.previousElementSibling!;
+  expect(name.textContent).toBe('Pick of the Lot');
+  // The list has the name already, so a screen reader hears it once.
+  expect(name.getAttribute('aria-hidden')).toBe('true');
+  expect(name.className).toBe('name');
+  const styles = root.querySelector('style')!.textContent;
+  expect(styles).toMatch(/\.name \{[^}]*font-size: 12px;/);
+  expect(styles).toContain('font: 400 14px/1.4 Arial, sans-serif;');
+  expect(styles).not.toMatch(/url\(|@import|@font-face|\bInter\b|prefers-color-scheme/);
+});
+
+test('gives each label the tone of what it says, with its mark', async () => {
+  labelled = {
+    [idOf(1)]: [
+      { kind: 'not-listed', name: 'Tow bar', more: 0 },
+      { kind: 'heavy-miles' },
+      { kind: 'good-price' },
+    ],
+    [idOf(2)]: [{ kind: 'score', score: 70 }, { kind: 'looks-good' }],
+  };
+  show(card(1), card(2));
+  await labelCards(cards());
+  const shown = cards().map((element) =>
+    itemsOf(element).map((item) => [
+      item.textContent,
+      item.dataset.tone,
+      item.querySelector('svg')?.getAttribute('aria-hidden'),
+    ]),
+  );
+  expect(shown).toEqual([
+    [
+      ['Not listed: Tow bar', 'caution', 'true'],
+      ['Heavy miles', 'bad', 'true'],
+      ['Good price', 'good', 'true'],
+    ],
+    [
+      ['Score 70', 'caution', 'true'],
+      ['Looks good', 'good', 'true'],
+    ],
+  ]);
 });
 
 test('adds nothing to a card without labels, of another model or that can not be read', async () => {
