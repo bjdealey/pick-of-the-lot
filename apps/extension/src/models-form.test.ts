@@ -447,6 +447,22 @@ test('removes nothing on the second press of a double click', async () => {
   expect(questions()).toHaveLength(1);
 });
 
+test('asks nothing on the second press of a double click on Edit', async () => {
+  stored = { models: [x5] };
+  await openModel('BMW X5');
+  button('Edit BMW X5').click();
+  // Remove moves to where Edit was.
+  const again = (kind: 'mousedown' | 'click') =>
+    button('Remove BMW X5').dispatchEvent(
+      new MouseEvent(kind, { bubbles: true, cancelable: true, detail: 2 }),
+    );
+  // Left to itself, the press would take the focus out of the field.
+  expect(again('mousedown')).toBe(false);
+  again('click');
+  expect(questions()).toEqual([]);
+  expect(document.activeElement).toBe(editMake());
+});
+
 test.each(failures)('keeps the question when removing and the worker %s', async (_, fail) => {
   stored = { models: [x5], cars: { [x5Car]: carOf(x5) } };
   fail();

@@ -272,6 +272,12 @@ test('offers what was seen on cards in the popup, and saves the one that is pres
   await expect(saved('Land Rover Defender')).toHaveAttribute('aria-expanded', 'false');
   await expect(popupParts(popup).saved).toHaveText(['Land Rover Defender', 'BMW X5']);
 
+  // Double-clicked, Edit opens its fields and nothing else, though Remove has moved to where it was.
+  await saved('Edit BMW X5').dblclick();
+  await expect(openParts(popup).make).toBeFocused();
+  await expect(openParts(popup).question).toBeHidden();
+  await saved('Cancel editing').click();
+
   // The open model and the text in the field come back.
   await search().fill('vel');
   await expect(popup.getByText('No model seen on Sytner matches.')).toBeVisible();

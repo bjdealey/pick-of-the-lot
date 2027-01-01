@@ -177,8 +177,14 @@ export function openModelPart(page: Document, models: ModelsPart) {
     });
   });
 
-  removeButton.addEventListener('click', () => {
-    if (models.busy()) return;
+  // Remove moves to where Edit was, so the second press of a double click on Edit lands on it. That press
+  // doesn't ask, and doesn't take the focus out of the Make field.
+  removeButton.addEventListener('mousedown', (event) => {
+    if (event.detail > 1) event.preventDefault();
+  });
+
+  removeButton.addEventListener('click', (event) => {
+    if (models.busy() || event.detail > 1) return;
     tell('');
     asking = true;
     render();
