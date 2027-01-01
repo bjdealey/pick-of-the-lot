@@ -1,6 +1,6 @@
 {
   "name": "pick-of-the-lot",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Browser extension that ranks used cars on sytner.co.uk by must-have options, mileage for age, and price for spec",
   "type": "module",
