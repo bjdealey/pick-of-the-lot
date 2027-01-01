@@ -1,4 +1,5 @@
 /** Reads a car from the JSON in a car page's `<script id="__NEXT_DATA__">`, which is untrusted. */
+import { optionLimits } from './constants.ts';
 import { differentLines, normalise } from './options.ts';
 import type { CarId, SeenCar } from './types.ts';
 
@@ -21,10 +22,6 @@ const optionLists = [
 ];
 const demonstratorTags = ['demonstrator', 'ex demo'];
 
-// So that one odd page can't fill the storage.
-const maxLines = 300;
-const maxLength = 300;
-
 /** The value's fields, or none if it isn't an object. */
 const fields = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -35,7 +32,7 @@ const items = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 
 /** The text, trimmed and cut to length, or '' if it isn't text. */
 const textOf = (value: unknown): string =>
-  typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
+  typeof value === 'string' ? value.trim().slice(0, optionLimits.length) : '';
 
 const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0;
@@ -52,7 +49,7 @@ function dayOf(value: unknown): string | null {
 
 function linesOf(details: Record<string, unknown>): string[] {
   const lines = optionLists.flatMap((list) => items(details[list]).map(textOf));
-  return differentLines(lines).slice(0, maxLines);
+  return differentLines(lines).slice(0, optionLimits.lines);
 }
 
 function isExDemo(details: Record<string, unknown>): boolean {

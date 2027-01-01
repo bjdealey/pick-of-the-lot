@@ -89,6 +89,14 @@ export interface Judgement {
     | { kind: 'no-facts' }; // no mileage or no age
 }
 
+/** What the note on a car page says, which the worker answers to `car-page-seen`. */
+export type CarPageNote =
+  | { kind: 'none' } // no saved model matches, or the car isn't a used one
+  | { kind: 'read'; options: number; missing: string[]; notListed: string[] }
+  | { kind: 'reload' } // other-page, and there are saved models
+  | { kind: 'gone' }
+  | { kind: 'unreadable' };
+
 /** What the worker answers to every message. */
 export type Answer<T> =
   { ok: true; value: T } | { ok: false; error: 'invalid' | 'limit' | 'storage' };
