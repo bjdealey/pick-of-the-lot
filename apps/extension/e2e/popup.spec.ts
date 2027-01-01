@@ -358,7 +358,10 @@ for (const scheme of ['light', 'dark'] as const) {
       `rgb(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(', ')})`;
     const { control, action, link } = colours[scheme];
 
-    const other = await looks('#shortlist button:not(.primary, #show-hidden, #show-removed)');
+    // Not the screen's own buttons, which are hidden or are looked at elsewhere.
+    const other = await looks(
+      '#shortlist button:not(.primary, #show-hidden, #show-removed, #try-again)',
+    );
     expect(other).toMatchObject({
       font: '700 14px',
       family: 'Inter, Arial, sans-serif',
@@ -368,7 +371,7 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(other.height).toBeGreaterThanOrEqual(32);
 
     // In dark it has a line in the link's colour, so that its edge stands out.
-    expect(await looks('#shortlist .primary')).toMatchObject({
+    expect(await looks('#shortlist .primary:not(#add-first-model)')).toMatchObject({
       fill: rgb(action),
       border: `1px ${rgb(scheme === 'dark' ? link : action)}`,
     });
@@ -379,6 +382,9 @@ for (const scheme of ['light', 'dark'] as const) {
 
     const tick = await looks('#shortlist input[type="checkbox"]');
     expect(Math.min(tick.width, tick.height)).toBeGreaterThanOrEqual(24);
+
+    // With a model and no cars, the way to find some is on the screen, and Tab reaches it.
+    await expect(page.locator('#no-cars')).toBeVisible();
 
     // The ring: 2 pixels, 2 pixels away, and white on the header.
     const ring = (selector: string) =>
@@ -393,6 +399,8 @@ for (const scheme of ['light', 'dark'] as const) {
     // The order comes first, then the model, and then what the list has.
     expect(await ring('#shortlist select:focus')).toBe(`2px solid ${rgb(link)} 2px`);
     await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    expect(await ring('#no-cars a:focus')).toBe(`2px solid ${rgb(link)} 2px`);
     await page.keyboard.press('Tab');
     expect(await ring('#shortlist button:focus')).toBe(`2px solid ${rgb(link)} 2px`);
   });

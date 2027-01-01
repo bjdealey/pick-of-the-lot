@@ -19,6 +19,14 @@
       <!-- The shortlist. -->
       <section id="shortlist" aria-labelledby="shortlist-heading">
         <h2 id="shortlist-heading" tabindex="-1">Shortlist</h2>
+        <p id="status" role="status"></p>
+        <button type="button" id="try-again" hidden>Try again</button>
+        <!-- What couldn't be read, saved or worked out, and since when. -->
+        <div class="troubles" role="status">
+          <p id="unreadable" hidden></p>
+          <p id="unsaved" hidden></p>
+          <p id="unlabelled" hidden></p>
+        </div>
         <div class="choices">
           <p>
             <label for="order">Sort by</label>
@@ -37,7 +45,18 @@
             </select>
           </p>
         </div>
-        <p id="status" role="status"></p>
+        <!-- What to do while there's nothing to show: with no saved model, and with models and no cars. -->
+        <div id="start" class="notice" hidden>
+          <p>Add a model to start</p>
+          <button type="button" class="primary" id="add-first-model">Add a model</button>
+        </div>
+        <p id="no-cars" class="notice" hidden>
+          No cars to show. To find some,
+          <a href="https://www.sytner.co.uk/search" target="_blank" rel="noopener noreferrer"
+            >open Sytner's search</a
+          >
+          and look through the results for your models: their cars are listed here.
+        </p>
         <ol id="cars" class="rows" aria-label="Cars, best first"></ol>
         <!-- The cars that lack a must-have, behind a button with their count. -->
         <button
