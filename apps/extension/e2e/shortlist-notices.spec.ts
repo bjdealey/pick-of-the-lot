@@ -34,7 +34,14 @@ function car(n: number, unseenFor: number) {
   };
 }
 
-/** Puts these in storage, as browsing and Settings do. */
+/** Opens the popup in a tab, on its Shortlist. With no saved model it opens on Setup. */
+async function openShortlist(extension: Extension): Promise<Page> {
+  const popup = await extension.open('popup.html');
+  await popup.getByRole('button', { name: 'Shortlist' }).click();
+  return popup;
+}
+
+/** Puts these in storage, as browsing and Setup do. */
 const store = (page: Page, items: Record<string, unknown>) =>
   page.evaluate((stored) => chrome.storage.local.set(stored), items);
 
@@ -42,18 +49,15 @@ const carsOf = (...cars: ReturnType<typeof car>[]) =>
   Object.fromEntries(cars.map((each) => [each.id, each]));
 
 test("says what to do while there's nothing to show", async ({ extension, sample }) => {
-  const shortlist = await extension.open('shortlist.html');
+  const shortlist = await openShortlist(extension);
   const start = shortlist.getByText('Add a model to start');
   const browse = shortlist.getByText(/No cars to show/);
   await expect(start).toBeVisible();
   await expect(browse).toBeHidden();
 
-  const [settings] = await Promise.all([
-    extension.context.waitForEvent('page'),
-    shortlist.getByRole('button', { name: 'Add a model' }).press('Enter'),
-  ]);
-  await expect(settings.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
-  await settings.close();
+  await shortlist.getByRole('button', { name: 'Add a model', exact: true }).press('Enter');
+  await expect(shortlist.getByRole('heading', { level: 2, name: 'Setup' })).toBeFocused();
+  await shortlist.getByRole('button', { name: 'Shortlist' }).press('Enter');
 
   await store(shortlist, { models });
   await expect(browse).toBeVisible();
@@ -79,7 +83,7 @@ test("says since when cars couldn't be read or saved, until a save works", async
   page,
   sample,
 }) => {
-  const shortlist = await extension.open('shortlist.html');
+  const shortlist = await openShortlist(extension);
   const read = shortlist.getByText(/^Some cars on Sytner couldn't be read/);
   const saved = shortlist.getByText(/^Couldn't save new cars/);
   const since = (date: string) =>
@@ -108,7 +112,7 @@ test("says since when cars couldn't be read or saved, until a save works", async
 });
 
 test('says that a car unseen for 7 days may be sold', async ({ extension }) => {
-  const shortlist = await extension.open('shortlist.html');
+  const shortlist = await openShortlist(extension);
   await store(shortlist, {
     models,
     cars: carsOf(car(1, 7 * day), car(2, 6 * day)),
@@ -118,4 +122,32 @@ test('says that a car unseen for 7 days may be sold', async ({ extension }) => {
   await expect(article(1)).toContainText('Not seen for 7 days, may be sold');
   await expect(article(2)).toBeVisible();
   await expect(article(2)).not.toContainText('may be sold');
+});
+
+test("says when the cars can't be read, and reads them at a press of Try again", async ({
+  extension,
+}) => {
+  const shortlist = await openShortlist(extension);
+  await expect(shortlist.getByText('Add a model to start')).toBeVisible();
+  const said = shortlist.getByText("Your cars couldn't be read.");
+  const again = shortlist.getByRole('button', { name: 'Try again' });
+  await expect(again).toBeHidden();
+
+  // The browser's storage fails for this page, until it is mended.
+  await shortlist.evaluate(() => {
+    const local = chrome.storage.local;
+    const real = local.get;
+    local.get = () => {
+      local.get = real;
+      return Promise.reject(new Error('made up'));
+    };
+  });
+  // Only the shortlist reads again for a change of cars, so it is the one that meets the failure.
+  await store(shortlist, { cars: carsOf(car(1, 0)) });
+  await expect(said).toBeVisible();
+
+  await again.press('Enter');
+  await expect(shortlist.getByRole('heading', { level: 2, name: 'Shortlist' })).toBeFocused();
+  await expect(said).toBeHidden();
+  await expect(again).toBeHidden();
 });

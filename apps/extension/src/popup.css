@@ -266,8 +266,25 @@ main {
   min-width: 0;
 }
 
-#status {
+#status,
+.troubles p {
   margin: 0;
+  font-weight: 700;
+}
+
+#status:not(:empty),
+#try-again,
+.troubles p:not([hidden]) {
+  margin-top: calc(2 * var(--step));
+}
+
+/* What to do while there's nothing to show. */
+.notice {
+  margin: calc(3 * var(--step)) 0 0;
+}
+
+.notice p {
+  margin: 0 0 calc(2 * var(--step));
   font-weight: 700;
 }
 

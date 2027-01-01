@@ -23,7 +23,8 @@ import { readShortlist } from './stored.ts';
 
 // The popup's Shortlist: a row for each car of the saved models, in the chosen order, of all models or of one.
 // Each opens for the full reasons, and to remove its car. The cars that lack a must-have are apart, behind a
-// button with their count, and so are those that the user removed, each with a button to put it back.
+// button with their count, and so are those that the user removed, each with a button to put it back. It says
+// what to do while there's nothing to show, and since when something went wrong.
 
 /** A car page's address is this and its id, which the reading of storage has checked. */
 const carPages = 'https://www.sytner.co.uk/vehicle-details/';
@@ -73,6 +74,13 @@ function notesOf(car: Car, now: number): string[] {
  */
 const isShown = (car: Car, now: number) => car.goneAt === null && seenLately(car.lastSeenAt, now);
 
+/** Puts the text in the paragraph, which is hidden without one. */
+function tell(paragraph: HTMLElement, text: string): void {
+  // Left alone when it says the same, so that a screen reader doesn't read it out again.
+  if (paragraph.textContent !== text) paragraph.textContent = text;
+  paragraph.hidden = text === '';
+}
+
 /** The part of a row that is its button for this. */
 const buttonFor = (action: string) => `button[data-action="${action}"]`;
 
@@ -83,6 +91,12 @@ const buttonFor = (action: string) => `button[data-action="${action}"]`;
 export async function setUp(page: Document, { view, keep }: OpenedPopup): Promise<void> {
   const heading = find<HTMLElement>(page, '#shortlist-heading');
   const status = find(page, '#status');
+  const tryAgain = find<HTMLButtonElement>(page, '#try-again');
+  const unreadable = find<HTMLElement>(page, '#unreadable');
+  const unsaved = find<HTMLElement>(page, '#unsaved');
+  const unlabelled = find<HTMLElement>(page, '#unlabelled');
+  const start = find<HTMLElement>(page, '#start');
+  const noCars = find<HTMLElement>(page, '#no-cars');
   const list = find<HTMLOListElement>(page, '#cars');
   const hiddenButton = find<HTMLButtonElement>(page, '#show-hidden');
   const hiddenList = find<HTMLOListElement>(page, '#hidden-cars');
@@ -103,6 +117,8 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
   let ranked: Ranked[] = [];
   let models: SavedModel[] = [];
   let now = Date.now();
+  /** Whether the cars have been read and ranked. Before that, nothing is known of what there is to show. */
+  let read = false;
 
   const { element, action } = maker(page);
 
@@ -312,8 +328,14 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
     showOrNot(hiddenButton, hiddenList, showHidden);
     removedButton.hidden = removed.length === 0;
     showOrNot(removedButton, removedList, showRemoved);
+    start.hidden = !read || models.length > 0;
+    // Hidden cars are cars all the same: their button says where they are.
+    noCars.hidden = !read || models.length === 0 || kept.length > 0;
     if (focused) focusCar(focused, pressed ? buttonFor(pressed) : 'a');
-    else if ((active === hiddenButton || active === removedButton) && active.matches('[hidden]')) {
+    else if (
+      active?.matches('#show-hidden, #show-removed, #add-first-model, #no-cars a') &&
+      active.closest('[hidden]')
+    ) {
       heading.focus();
     }
   }
@@ -372,11 +394,32 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
     modelChoice.value = modelId ?? '';
   }
 
+  /** Says since when something went wrong, for as long as it holds. */
+  function showTroubles(trouble: Awaited<ReturnType<typeof readShortlist>>['trouble']): void {
+    const { unreadableSince, savingSince, labelsSince } = trouble;
+    tell(
+      unreadable,
+      unreadableSince === null
+        ? ''
+        : `Some cars on Sytner couldn't be read since ${dateOf(unreadableSince)}. The site may have changed.`,
+    );
+    tell(
+      unsaved,
+      savingSince === null ? '' : `Couldn't save new cars since ${dateOf(savingSince)}`,
+    );
+    tell(
+      unlabelled,
+      labelsSince === null ? '' : `Couldn't work out labels for cars since ${dateOf(labelsSince)}`,
+    );
+  }
+
   async function refresh(): Promise<void> {
     const mine = ++latest;
     try {
       const stored = await readShortlist();
       if (mine !== latest) return;
+      // The troubles first: what is wrong with the labels may stop the ranking too.
+      showTroubles(stored.trouble);
       now = Date.now();
       const all = Object.values(stored.cars);
       const shown = all.filter((car) => isShown(car, now));
@@ -384,16 +427,30 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
       ranked = rankCars(shown, models, all, stored.settings, now);
       // Of all models: a row stays open while the list is narrowed to another one.
       leaveOutGone(ranked);
+      read = true;
       showModels();
       showCars();
       status.textContent = '';
+      const pressed = page.activeElement === tryAgain;
+      tryAgain.hidden = true;
+      if (pressed) heading.focus();
     } catch {
       if (mine === latest) {
-        // A popup can't be reloaded, only closed and opened.
-        status.textContent = "Your cars couldn't be read. Close this and open it again.";
+        status.textContent = "Your cars couldn't be read.";
+        tryAgain.hidden = false;
       }
     }
   }
+
+  tryAgain.addEventListener('click', () => {
+    // Emptied, so that a screen reader hears it again if it still can't be read.
+    status.textContent = '';
+    void refresh();
+  });
+  // Setup is opened as its button in the header opens it.
+  find(page, '#add-first-model').addEventListener('click', () => {
+    find<HTMLButtonElement>(page, 'header button[data-screen="setup"]').click();
+  });
 
   orderChoice.value = order;
   orderChoice.addEventListener('change', () => {
@@ -424,7 +481,7 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
   // Such as a car that is seen while browsing, or a number that is saved in Setup.
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes.cars || changes.models || changes.settings) void refresh();
+    if (changes.cars || changes.models || changes.settings || changes.readTrouble) void refresh();
   });
 
   await refresh();

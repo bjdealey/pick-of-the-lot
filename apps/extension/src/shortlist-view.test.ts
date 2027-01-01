@@ -5,7 +5,6 @@ import { rankCars, type Car, type SavedModel } from '@pick-of-the-lot/shared';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { openPopup } from './popup-screens.ts';
 import { setUp as setUpRows } from './popup-shortlist.ts';
-import { setUp } from './shortlist-view.ts';
 
 // The real one, which a test can make fail as a fault in it would.
 vi.mock('@pick-of-the-lot/shared', async (original) => {
@@ -13,7 +12,7 @@ vi.mock('@pick-of-the-lot/shared', async (original) => {
   return { ...real, rankCars: vi.fn(real.rankCars) };
 });
 
-/** What is in storage. The page only reads it. */
+/** What is in storage. The popup only reads it. */
 let stored: Record<string, unknown> = {};
 const get = vi.fn();
 /** What the popup keeps of where it was left, until the browser closes. */
@@ -23,10 +22,8 @@ const openOptionsPage = vi.fn();
 const sendMessage = vi.fn();
 let changed: (changes: Record<string, unknown>, area: string) => void;
 
-const fileOf = (name: string) => readFileSync(join(import.meta.dirname, name), 'utf8');
 const bodyOf = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
-const html = fileOf('shortlist.html');
-const popupHtml = fileOf('popup.html');
+const popupHtml = readFileSync(join(import.meta.dirname, 'popup.html'), 'utf8');
 
 const now = Date.parse('2026-12-31T12:00:00Z');
 const day = 24 * 60 * 60 * 1000;
@@ -54,7 +51,7 @@ beforeEach(async () => {
     },
     runtime: { openOptionsPage, sendMessage },
   });
-  document.body.innerHTML = bodyOf(html);
+  document.body.innerHTML = bodyOf(popupHtml);
 });
 
 afterEach(() => {
@@ -99,7 +96,6 @@ const byId = <Found extends HTMLElement = HTMLElement>(id: string) =>
 const articles = () => [...byId('cars').querySelectorAll('article')];
 const titles = () => articles().map((each) => each.querySelector('h2, h3')?.textContent);
 const links = () => [...byId('cars').querySelectorAll('a')];
-const filter = () => byId<HTMLSelectElement>('model');
 const status = () => byId('status').textContent;
 const texts = (within: Element, selector: string) =>
   [...within.querySelectorAll(selector)].map((each) => each.textContent);
@@ -150,8 +146,6 @@ function pick(select: HTMLSelectElement, value: string): void {
   select.value = value;
   select.dispatchEvent(new Event('change'));
 }
-
-const choose = (value: string) => pick(filter(), value);
 
 /** The popup's two choices: the order of the rows, and the model that they're narrowed to. */
 const popupFilter = () => byId<HTMLSelectElement>('shortlist-model');
@@ -569,40 +563,81 @@ test('lists a car that lacks a must-have with no score and what it lacks', async
   expect(hiddenList().querySelector('b')).toBeNull();
 });
 
+const tryAgain = () => byId<HTMLButtonElement>('try-again');
+const setupButton = () =>
+  document.querySelector<HTMLButtonElement>('header button[data-screen="setup"]')!;
+const cantRead = "Your cars couldn't be read.";
+
 test("says in the popup when the cars can't be read, until they can be", async () => {
   get.mockRejectedValue(new Error('broken'));
   await openShortlist();
-  expect(status()).toBe("Your cars couldn't be read. Close this and open it again.");
+  expect(status()).toBe(cantRead);
+  expect(tryAgain().hidden).toBe(false);
+  expect(tryAgain().textContent).toBe('Try again');
+  expect(tryAgain().type).toBe('button');
 
   get.mockImplementation(async () => structuredClone(stored));
   store([car(1)]);
   changed({ cars: {} }, 'local');
   await vi.waitFor(() => expect(titles()).toEqual(['BMW X5 ESTATE Car 1']));
   expect(status()).toBe('');
+  expect(tryAgain().hidden).toBe(true);
 });
 
-test('has a Settings button that opens Settings', async () => {
-  await setUp(document);
-  byId('open-settings').click();
+test('has a Setup button in its header that opens Setup', async () => {
+  await openShortlist();
+  expect(tryAgain().hidden).toBe(true);
+  setupButton().click();
 
-  expect(openOptionsPage).toHaveBeenCalledOnce();
+  expect(shown('setup')).toBe(true);
+  expect(shown('shortlist')).toBe(false);
+  expect(openOptionsPage).not.toHaveBeenCalled();
 });
 
-test("says when the cars can't be read, and still opens Settings", async () => {
+test("says when the cars can't be read, and still opens Setup", async () => {
   get.mockRejectedValue(new Error('broken'));
-  await setUp(document);
+  await openShortlist();
 
-  expect(status()).toBe("Your cars couldn't be read. Reload this page to try again.");
-  byId('open-settings').click();
-  expect(openOptionsPage).toHaveBeenCalledOnce();
+  expect(status()).toBe(cantRead);
+  // Nothing is known of what is saved, so nothing is said of it.
+  expect(shown('start')).toBe(false);
+  expect(shown('no-cars')).toBe(false);
+  setupButton().click();
+  expect(shown('setup')).toBe(true);
 });
 
-test("says when Settings can't be opened", async () => {
-  openOptionsPage.mockRejectedValue(new Error('no page'));
-  await setUp(document);
-  byId('open-settings').click();
+test('tries again at a press of the button, and says so while it still fails', async () => {
+  get.mockRejectedValue(new Error('broken'));
+  await openShortlist();
+  get.mockClear();
 
-  await vi.waitFor(() => expect(status()).toBe("Settings couldn't be opened."));
+  tryAgain().focus();
+  tryAgain().click();
+  // Emptied first, so that a screen reader hears it said again.
+  expect(status()).toBe('');
+  await vi.waitFor(() => expect(status()).toBe(cantRead));
+  expect(get).toHaveBeenCalledOnce();
+  expect(tryAgain().hidden).toBe(false);
+  expect(document.activeElement).toBe(tryAgain());
+
+  get.mockImplementation(async () => structuredClone(stored));
+  store([car(1)]);
+  tryAgain().click();
+  await vi.waitFor(() => expect(titles()).toEqual(['BMW X5 ESTATE Car 1']));
+  expect(status()).toBe('');
+  expect(tryAgain().hidden).toBe(true);
+  expect(document.activeElement).toBe(byId('shortlist-heading'));
+});
+
+test('says nothing of what to do before what is stored has been read', async () => {
+  kept = { popupView: { screen: 'shortlist' } };
+  get.mockReturnValue(new Promise(() => {}));
+  void setUpRows(document, await openPopup(document));
+
+  chooseOrder('price');
+
+  expect(shown('start')).toBe(false);
+  expect(shown('no-cars')).toBe(false);
 });
 
 const wants = (...names: string[]) => names.map((name) => ({ name, wordings: [name] }));
@@ -789,22 +824,27 @@ test("moves the focus to the screen's heading when the focused button has no car
 
 const shown = (id: string) => !byId(id).hidden;
 
-test('with no models, says to add one, with a button to Settings', async () => {
-  await setUp(document);
+test('with no models, says to add one, with a button to Setup', async () => {
+  await openShortlist();
 
-  expect(shown('no-models')).toBe(true);
-  expect(byId('no-models').textContent).toContain('Add a model to start');
+  expect(shown('start')).toBe(true);
+  expect(byId('start').textContent).toContain('Add a model to start');
   expect(shown('no-cars')).toBe(false);
-  byId('add-model').click();
-  expect(openOptionsPage).toHaveBeenCalledOnce();
+  const button = byId<HTMLButtonElement>('add-first-model');
+  expect(button.textContent).toBe('Add a model');
+  expect(button.type).toBe('button');
+  button.click();
+  expect(shown('setup')).toBe(true);
+  expect(document.activeElement).toBe(byId('setup-heading'));
+  expect(kept.popupView).toMatchObject({ screen: 'setup' });
 });
 
 test("with models and no cars, says how to browse to them, with a link to Sytner's search", async () => {
   store([]);
-  await setUp(document);
+  await openShortlist();
 
   expect(shown('no-cars')).toBe(true);
-  expect(shown('no-models')).toBe(false);
+  expect(shown('start')).toBe(false);
   expect(byId('no-cars').textContent).toContain('look through the results');
   const link = byId('no-cars').querySelector('a');
   expect(link?.getAttribute('href')).toBe('https://www.sytner.co.uk/search');
@@ -813,12 +853,12 @@ test("with models and no cars, says how to browse to them, with a link to Sytner
 });
 
 test('takes the notice away when a model and then a car arrive', async () => {
-  await setUp(document);
+  await openShortlist();
 
   store([]);
   changed({ models: {} }, 'local');
   await vi.waitFor(() => expect(shown('no-cars')).toBe(true));
-  expect(shown('no-models')).toBe(false);
+  expect(shown('start')).toBe(false);
 
   store([car(1)]);
   changed({ cars: {} }, 'local');
@@ -827,13 +867,24 @@ test('takes the notice away when a model and then a car arrive', async () => {
 
 test('says that the chosen model has no cars, and not that when its cars are only hidden', async () => {
   store([car(1, { options: fullList() })], [picky, a4]);
-  await setUp(document);
+  await openShortlist();
   expect(shown('no-cars')).toBe(false);
 
-  choose('two');
+  chooseModel('two');
   expect(shown('no-cars')).toBe(true);
-  choose('one');
+  chooseModel('one');
   expect(shown('no-cars')).toBe(false);
+});
+
+test("moves the focus to the screen's heading when the focused notice goes", async () => {
+  store([]);
+  await openShortlist();
+  byId('no-cars').querySelector('a')!.focus();
+
+  store([car(1)]);
+  changed({ cars: {} }, 'local');
+  await vi.waitFor(() => expect(shown('no-cars')).toBe(false));
+  expect(document.activeElement).toBe(byId('shortlist-heading'));
 });
 
 const troubles = () =>
@@ -849,7 +900,7 @@ test.each([
 ])("says since when %s couldn't be read", async (_, readTrouble, date) => {
   store([car(1)]);
   stored.readTrouble = readTrouble;
-  await setUp(document);
+  await openShortlist();
 
   expect(troubles()).toEqual([readMessage(date)]);
 });
@@ -857,7 +908,7 @@ test.each([
 test("says since when new cars couldn't be saved, until a save works", async () => {
   store([car(1)]);
   stored.readTrouble = { savingSince: now - 2 * day };
-  await setUp(document);
+  await openShortlist();
   expect(troubles()).toEqual(["Couldn't save new cars since 29 December 2026"]);
 
   stored.readTrouble = { savingSince: null };
@@ -868,7 +919,7 @@ test("says since when new cars couldn't be saved, until a save works", async () 
 test("says since when labels couldn't be worked out, until they can be", async () => {
   store([car(1)]);
   stored.readTrouble = { labelsSince: now - 2 * day };
-  await setUp(document);
+  await openShortlist();
   expect(troubles()).toEqual(["Couldn't work out labels for cars since 29 December 2026"]);
 
   stored.readTrouble = { labelsSince: null };
@@ -882,16 +933,17 @@ test('still tells of the troubles when the cars cannot be ranked', async () => {
   vi.mocked(rankCars).mockImplementation(() => {
     throw new TypeError('made up');
   });
-  await setUp(document);
+  await openShortlist();
 
   expect(troubles()).toEqual(["Couldn't work out labels for cars since 31 December 2026"]);
-  expect(status()).toBe("Your cars couldn't be read. Reload this page to try again.");
+  expect(status()).toBe(cantRead);
+  expect(tryAgain().hidden).toBe(false);
 });
 
 test('says nothing of troubles when there are none, or what is stored is broken', async () => {
   store([car(1)]);
   stored.readTrouble = { cardsSince: 'yesterday', carPagesSince: null, savingSince: true };
-  await setUp(document);
+  await openShortlist();
 
   expect(troubles()).toEqual([]);
 });
