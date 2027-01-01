@@ -37,6 +37,9 @@ export const scoreRules = {
   max: 100,
   pointsPerUnjudged: 5,
   maxUnjudgedPoints: 15,
+  /** From these scores, as shown, the tone is good, or caution. Under both it's bad. */
+  goodFrom: 80,
+  cautionFrom: 60,
 } as const;
 
 /** How many different option lines make a list full enough to tell what's missing. */

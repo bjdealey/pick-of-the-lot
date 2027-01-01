@@ -62,11 +62,26 @@ export interface Settings {
 }
 
 export type Label =
+  | { kind: 'score'; score: number } // rounded
   | { kind: 'missing' | 'not-listed'; name: string; more: number }
   | { kind: 'heavy-miles' | 'high-miles' | 'pricey' | 'good-price' | 'unread' | 'looks-good' };
 
 /** What the shortlist is sorted by. */
 export type Order = 'best' | 'price' | 'mileage' | 'newest' | 'last-seen';
+
+export type Tone = 'good' | 'caution' | 'bad' | 'neutral';
+
+export interface Verdict {
+  words: string;
+  tone: Tone;
+}
+
+export interface Verdicts {
+  score: { shown: number; tone: Tone } | null; // rounded. null: it lacks a must-have
+  price: Verdict;
+  mileage: Verdict;
+  mustHaves: Verdict;
+}
 
 export type MustHaveState = 'listed' | 'missing' | 'not-listed' | 'unread';
 
