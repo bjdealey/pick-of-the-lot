@@ -1,4 +1,5 @@
 import { expect, test, type Extension } from './factory/extension.ts';
+import { follow, mustHavesOf, openPopup } from './setup.ts';
 import { address } from './site.ts';
 
 type Page = Awaited<ReturnType<Extension['open']>>;
@@ -16,37 +17,26 @@ const readIn = (page: Page) => noteIn(page).getByRole('status').getByRole('parag
 /** The verdicts on the sample car of a model with no must-haves: it is the only car stored. */
 const noMustHaves = ['Score 90 out of 100', 'Not compared', 'Normal miles', 'None set'];
 
-/** Follows a model in Settings, with these must-haves. */
-async function follow(
+/** Follows a model in the popup, with these must-haves, and closes it. */
+async function followAndClose(
   extension: Extension,
   make: string,
   model: string,
   mustHaves: string[] = [],
 ): Promise<void> {
-  const settings = await extension.open('settings.html');
-  const form = settings.getByRole('form', { name: 'Add a model' });
-  await form.getByRole('combobox', { name: 'Make' }).fill(make);
-  await form.getByRole('combobox', { name: 'Model' }).fill(model);
-  await form.getByRole('button', { name: 'Add model' }).click();
-  await settings.getByRole('button', { name: `Must-haves of ${make} ${model}` }).click();
-  const region = settings.getByRole('region', { name: `Must-haves of ${make} ${model}` });
-  const name = region.getByRole('combobox', { name: 'Name' });
-  for (const mustHave of mustHaves) {
-    await name.fill(mustHave);
-    await name.press('Enter');
-    await expect(region.getByRole('status')).toHaveText(`Added ${mustHave}.`);
-  }
-  await settings.close();
+  const popup = await follow(extension, make, model, mustHaves);
+  await expect(mustHavesOf(popup, `${make} ${model}`)).toHaveText(mustHaves);
+  await popup.close();
 }
 
 /** What is stored under a key, as a page of the extension sees it. */
 async function stored(extension: Extension, key: string): Promise<unknown> {
-  const settings = await extension.open('settings.html');
-  const found = await settings.evaluate(
+  const popup = await extension.open('popup.html');
+  const found = await popup.evaluate(
     async (name) => (await chrome.storage.local.get(name))[name],
     key,
   );
-  await settings.close();
+  await popup.close();
   return found;
 }
 
@@ -81,12 +71,12 @@ test('notes what was read on the page of a car of a saved model, and stores it @
   await settle(page);
   await expect(noteIn(page)).toHaveCount(0);
 
-  await follow(extension, 'Audi', 'A4');
+  await followAndClose(extension, 'Audi', 'A4');
   await page.reload();
   await settle(page);
   await expect(noteIn(page)).toHaveCount(0);
 
-  await follow(extension, 'BMW', 'X5', ['Panoramic roof', 'Tow bar']);
+  await followAndClose(extension, 'BMW', 'X5', ['Panoramic roof', 'Tow bar']);
   await page.reload();
   await expect(readIn(page)).toHaveText('16 options read. Missing: Panoramic roof.');
   await expect(verdictsIn(page)).toHaveText([
@@ -129,7 +119,7 @@ test('says when a car has gone, and when its details could not be read', async (
   page,
   sample,
 }) => {
-  await follow(extension, 'BMW', 'X5');
+  await followAndClose(extension, 'BMW', 'X5');
   await sample(car, 'car');
   await page.goto(car);
   await expect(readIn(page)).toHaveText('16 options read.');
@@ -152,7 +142,7 @@ test("says when what a car page says couldn't be saved, here and on the shortlis
   page,
   sample,
 }) => {
-  await follow(extension, 'BMW', 'X5');
+  await followAndClose(extension, 'BMW', 'X5');
   await sample(car, 'car');
   await page.goto(car);
   await expect(readIn(page)).toHaveText('16 options read.');
@@ -171,7 +161,7 @@ test("says when what a car page says couldn't be saved, here and on the shortlis
   await expect(noteIn(page).getByRole('status')).toHaveText(
     "Couldn't save what this page says. Try again.",
   );
-  const shortlist = await extension.open('shortlist.html');
+  const shortlist = await openPopup(extension, 'Shortlist');
   const trouble = shortlist.getByText(/^Couldn't save new cars since /);
   await expect(trouble).toBeVisible();
 
@@ -186,7 +176,7 @@ test('says in plain words when something else went wrong with a car page', async
   page,
   sample,
 }) => {
-  await follow(extension, 'BMW', 'X5');
+  await followAndClose(extension, 'BMW', 'X5');
   // From here the worker can't read what is stored for a car page, until it is started again.
   await extension.context.serviceWorkers()[0]!.evaluate(() => {
     const local = chrome.storage.local;
