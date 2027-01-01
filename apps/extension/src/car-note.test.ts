@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { CarPageNote } from '@pick-of-the-lot/shared';
-import { carIdOf, noteCarPage, noteText } from './car-note.ts';
+import { carIdOf, followCarPages, noteCarPage, noteText } from './car-note.ts';
 
 const id = '0a1b2c3d-1111-4222-8333-000000000001';
 
@@ -117,6 +117,10 @@ describe('noteText', () => {
     );
   });
 
+  test("asks for a reload when the data block is another page's", () => {
+    expect(noteText({ kind: 'reload' })).toBe("Reload this page to read this car's options");
+  });
+
   test('says nothing for a car of no saved model', () => {
     expect(noteText({ kind: 'none' })).toBeNull();
   });
@@ -209,6 +213,48 @@ describe('noteCarPage', () => {
     expect(hosts()).toHaveLength(1);
   });
 
+  const buttons = () => [...noteRoot().querySelectorAll('button')].map((each) => each.textContent);
+
+  test('reloads the page when the Reload button is pressed, and not before', async () => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { reload });
+    answers({ kind: 'reload' });
+    await note();
+    expect(buttons()).toEqual(['Reload', 'Close']);
+    const button = noteRoot().querySelector('button')!;
+    expect(button.type).toBe('button');
+    expect(reload).not.toHaveBeenCalled();
+    button.click();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  test('has no Reload button on any other note', async () => {
+    await note();
+    expect(buttons()).toEqual(['Close']);
+  });
+
+  test('takes the note away on a page that is not a car page', async () => {
+    await note();
+    await note('/used-cars');
+    expect(hosts()).toHaveLength(0);
+  });
+
+  test('shows no note for a page that was left before the worker answered', async () => {
+    let reply = () => {};
+    sendMessage.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          reply = () => done({ ok: true, value: readNote });
+        }),
+    );
+    const asked = noteCarPage(document, `/vehicle-details/${id}`);
+    await note('/used-cars');
+    reply();
+    await asked;
+    await vi.runAllTimersAsync();
+    expect(hosts()).toHaveLength(0);
+  });
+
   test.each<[string, () => void]>([
     ['a car of no saved model', () => answers({ kind: 'none' })],
     ['a worker that could not save', () => failed()],
@@ -226,4 +272,98 @@ describe('noteCarPage', () => {
   function gone(): void {
     sendMessage.mockRejectedValue(new Error('Extension context invalidated.'));
   }
+});
+
+describe('followCarPages', () => {
+  const other = '0a1b2c3d-1111-4222-8333-000000000002';
+
+  // A page of its own for each test, so that no earlier watcher sees what a later test does.
+  let page: Document;
+  const noteOf = () => page.querySelector('pick-of-the-lot-note');
+  const said = () => noteOf()?.shadowRoot!.querySelector('[role="status"]')?.textContent;
+
+  /** What the site does on a move within it: a new address, and then other things on the page. */
+  async function move(path: string): Promise<void> {
+    history.pushState(null, '', path);
+    page.querySelector('main')!.textContent = path;
+    await vi.advanceTimersByTimeAsync(1_000);
+  }
+
+  /** Loads the page at this path, with a data block that is the block of the car with `id`. */
+  async function load(path: string): Promise<void> {
+    history.pushState(null, '', path);
+    followCarPages(page);
+    await vi.advanceTimersByTimeAsync(1_000);
+  }
+
+  beforeEach(() => {
+    page = document.implementation.createHTMLDocument('Made up');
+    page.body.innerHTML = '<main></main>';
+    const script = page.createElement('script');
+    script.id = '__NEXT_DATA__';
+    script.type = 'application/json';
+    script.textContent = JSON.stringify(block);
+    page.body.append(script);
+    sendMessage.mockImplementation(async (message) => {
+      const { result } = message as { result: { kind: string } };
+      return { ok: true, value: result.kind === 'other-page' ? { kind: 'reload' } : readNote };
+    });
+  });
+
+  afterEach(() => {
+    history.pushState(null, '', '/');
+  });
+
+  const sent = () => sendMessage.mock.calls.map(([message]) => message);
+  const otherPage = (car: string) => ({
+    type: 'car-page-seen',
+    id: car,
+    result: { kind: 'other-page' },
+  });
+
+  test('notes the car page that was loaded', async () => {
+    await load(`/vehicle-details/${id}`);
+    expect(sent()).toHaveLength(1);
+    expect(said()).toBe('1 option read.');
+  });
+
+  test('asks for a reload on a move from a search to a car page', async () => {
+    await load('/used-cars');
+    expect(sendMessage).not.toHaveBeenCalled();
+    await move(`/vehicle-details/${other}`);
+    expect(sent()).toEqual([otherPage(other)]);
+    expect(said()).toBe("Reload this page to read this car's options");
+  });
+
+  test("sends nothing of the first car's on a move to another", async () => {
+    await load(`/vehicle-details/${id}`);
+    sendMessage.mockClear();
+    await move(`/vehicle-details/${other}`);
+    expect(sent()).toEqual([otherPage(other)]);
+    expect(said()).toBe("Reload this page to read this car's options");
+  });
+
+  test('takes the note away on a move to a page that is not a car page', async () => {
+    await load(`/vehicle-details/${id}`);
+    await move('/used-cars');
+    expect(noteOf()).toBeNull();
+    expect(sent()).toHaveLength(1);
+  });
+
+  test('leaves a closed note closed while the car stays the same', async () => {
+    await load(`/vehicle-details/${id}`);
+    noteOf()!.remove();
+    await move(`/vehicle-details/${id}/?photo=2`);
+    expect(noteOf()).toBeNull();
+    expect(sent()).toHaveLength(1);
+  });
+
+  test('sees a move that only changes the text on the page', async () => {
+    page.querySelector('main')!.textContent = 'A search';
+    await load('/used-cars');
+    history.pushState(null, '', `/vehicle-details/${other}`);
+    page.querySelector('main')!.firstChild!.nodeValue = 'A car';
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sent()).toEqual([otherPage(other)]);
+  });
 });

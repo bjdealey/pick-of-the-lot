@@ -58,8 +58,10 @@ export function noteText(note: CarPageNote): string | null {
       return 'This car is no longer for sale.';
     case 'unreadable':
       return "This car's details couldn't be read. Sytner may have changed the page.";
+    case 'reload':
+      // The data block is another page's: the one that was loaded, before a move within the site.
+      return "Reload this page to read this car's options";
     default:
-      // No note. 'reload' is for another page's data block, which a move within the site leaves: issue 22 adds it.
       return null;
   }
 }
@@ -73,25 +75,31 @@ function dataBlockOf(page: Document): unknown {
   }
 }
 
-/** Puts a note with these words in the page, in place of any it has. */
-function showNote(page: Document, words: string): void {
-  page.querySelector(noteTag)?.remove();
+const removeNote = (page: Document) => page.querySelector(noteTag)?.remove();
 
+function buttonOf(page: Document, words: string, press: () => void): HTMLButtonElement {
+  const button = page.createElement('button');
+  button.type = 'button';
+  button.textContent = words;
+  button.addEventListener('click', press);
+  return button;
+}
+
+/** Puts a note with these words in the page, which has none, with a Reload button if it asks for one. */
+function showNote(page: Document, words: string, asksForReload: boolean): void {
   const style = page.createElement('style');
   style.textContent = styles;
   const box = page.createElement('section');
   box.setAttribute('aria-label', productName);
   const line = page.createElement('p');
   line.setAttribute('role', 'status');
-  const close = page.createElement('button');
-  close.type = 'button';
-  close.textContent = 'Close';
-  close.setAttribute('aria-label', `Close the ${productName} note`);
-  box.append(line, close);
-
   // A name of its own, which the page's styles for its elements don't match.
   const host = page.createElement(noteTag);
-  close.addEventListener('click', () => host.remove());
+  const close = buttonOf(page, 'Close', () => host.remove());
+  close.setAttribute('aria-label', `Close the ${productName} note`);
+  box.append(line);
+  if (asksForReload) box.append(buttonOf(page, 'Reload', () => location.reload()));
+  box.append(close);
   host.attachShadow({ mode: 'open' }).append(style, box);
   // First, so that the keyboard and a screen reader come to it without going through the whole page.
   page.body.prepend(host);
@@ -100,8 +108,13 @@ function showNote(page: Document, words: string): void {
   }, wordsAfterMs);
 }
 
+/** How many pages have been noted, so that an answer about one that was left is dropped. */
+let noted = 0;
+
 /** On a car page, tells the worker what the data block says and shows the note that it answers with. */
 export async function noteCarPage(page: Document, path: string): Promise<void> {
+  const turn = ++noted;
+  removeNote(page);
   const id = carIdOf(path);
   if (!id) return;
   const result = parseCarPage(dataBlockOf(page), id);
@@ -113,6 +126,25 @@ export async function noteCarPage(page: Document, path: string): Promise<void> {
     return;
   }
   // When the worker can't save, the shortlist says so.
-  const words = answer?.ok ? noteText(answer.value) : null;
-  if (words) showNote(page, words);
+  if (turn !== noted || !answer?.ok) return;
+  const words = noteText(answer.value);
+  if (words) showNote(page, words, answer.value.kind === 'reload');
+}
+
+/** Notes the page that was loaded, and each car page that a move within the site then reaches. */
+export function followCarPages(page: Document): void {
+  let car = carIdOf(location.pathname);
+  void noteCarPage(page, location.pathname);
+  // The site moves without a page load, and says nothing of it here. It does change what's on the page.
+  new MutationObserver(() => {
+    const now = carIdOf(location.pathname);
+    if (now === car) return;
+    car = now;
+    void noteCarPage(page, location.pathname);
+  }).observe(page.documentElement, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+  });
 }
