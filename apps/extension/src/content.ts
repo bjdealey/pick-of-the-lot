@@ -1,16 +1,13 @@
-import { showBadge } from './badge.ts';
-import { parseSettings, readSettings } from './stored.ts';
-
 // Runs on the sites in .factory/product.json, inside the page. It makes no network call: the browser
-// doesn't limit where one from here could go, so it would ask the worker, with a message.
-async function start(): Promise<void> {
-  const { showTitle } = await readSettings();
-  showBadge(document, showTitle);
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.settings) {
-      showBadge(document, parseSettings(changes.settings.newValue).showTitle);
-    }
-  });
-}
+// doesn't limit where one from here could go, so it asks the worker, with a message.
+// A page without cars' cards that isn't a car's own looks as the site made it.
+import { followCarPages } from './car-note.ts';
+import { watchCards } from './watch-cards.ts';
 
-void start();
+followCarPages(document);
+const readCardsAgain = watchCards(document);
+
+// The worker sends this after a change in Settings, or to a car, in any tab.
+chrome.runtime.onMessage.addListener((message: { type?: unknown } | null) => {
+  if (message?.type === 'judgements-changed') readCardsAgain();
+});

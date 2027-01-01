@@ -1,0 +1,442 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { CarPageNote } from '@pick-of-the-lot/shared';
+import { carIdOf, followCarPages, noteCarPage, noteText } from './car-note.ts';
+
+const id = '0a1b2c3d-1111-4222-8333-000000000001';
+
+// A data block made up by hand, with the fields that are read and two that must never be.
+const block = {
+  page: '/vehicle-details/[[...id]]',
+  query: { id: [id] },
+  props: {
+    pageProps: {
+      vehicleDetails: {
+        make: 'BMW',
+        model: 'X5 ESTATE',
+        newOrUsed: 'Used',
+        pricing: { sellingPrice: 40000 },
+        highlights: ['Tow Bar'],
+        registration: 'MADE UP',
+        vin: 'MADEUPVIN',
+      },
+    },
+  },
+};
+
+const readNote: CarPageNote = { kind: 'read', options: 1, missing: [], notListed: [] };
+const sendMessage = vi.fn<(message: unknown) => Promise<unknown>>();
+const answers = (note: CarPageNote) => sendMessage.mockResolvedValue({ ok: true, value: note });
+
+/** Gives the page a data block with this text. */
+function give(text: string): void {
+  const script = document.createElement('script');
+  script.id = '__NEXT_DATA__';
+  script.type = 'application/json';
+  script.textContent = text;
+  document.body.append(script);
+}
+
+const hosts = () => document.querySelectorAll('pick-of-the-lot-note');
+const noteRoot = () => hosts()[0]!.shadowRoot!;
+const words = () => noteRoot().querySelector('[role="status"]')?.textContent;
+
+/** Notes the car page at this path, and waits until what the note says is in it. */
+async function note(path = `/vehicle-details/${id}`): Promise<void> {
+  await noteCarPage(document, path);
+  await vi.runAllTimersAsync();
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  document.body.innerHTML = '<a href="/">Made-up home</a>';
+  sendMessage.mockReset();
+  answers(readNote);
+  vi.stubGlobal('chrome', { runtime: { id: 'made-up', sendMessage } });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('carIdOf', () => {
+  test.each([
+    [`/vehicle-details/${id}`, id],
+    [`/vehicle-details/${id}/`, id],
+    [`/vehicle-details/${id.toUpperCase()}`, id],
+  ])('takes the id from %s', (path, found) => {
+    expect(carIdOf(path)).toBe(found);
+  });
+
+  test.each([
+    '/',
+    '/used-cars',
+    '/vehicle-details/',
+    '/vehicle-details/abc',
+    `/vehicle-details/${id}/enquire`,
+    `/offers/vehicle-details/${id}`,
+  ])('finds no car page at %s', (path) => {
+    expect(carIdOf(path)).toBeNull();
+  });
+});
+
+describe('noteText', () => {
+  const read = (options: number, missing: string[] = [], notListed: string[] = []) =>
+    noteText({ kind: 'read', options, missing, notListed });
+
+  test('says how many options were read and what is missing', () => {
+    expect(read(110, ['panoramic roof'])).toBe('110 options read. Missing: panoramic roof.');
+  });
+
+  test('names every missing must-have', () => {
+    expect(read(20, ['Tow bar', 'Heated seats'])).toBe(
+      '20 options read. Missing: Tow bar, Heated seats.',
+    );
+  });
+
+  test('names what a thin list does not settle as not listed, worth checking', () => {
+    expect(read(3, [], ['Tow bar', 'Heated seats'])).toBe(
+      '3 options read. Not listed, worth checking: Tow bar, Heated seats.',
+    );
+  });
+
+  test('says only how many options were read when nothing is lacking', () => {
+    expect(read(40)).toBe('40 options read.');
+    expect(read(1)).toBe('1 option read.');
+    expect(read(0)).toBe('0 options read.');
+  });
+
+  test('says that a gone car is no longer for sale', () => {
+    expect(noteText({ kind: 'gone' })).toBe('This car is no longer for sale.');
+  });
+
+  test("says that the car's details couldn't be read", () => {
+    expect(noteText({ kind: 'unreadable' })).toBe(
+      "This car's details couldn't be read. Sytner may have changed the page.",
+    );
+  });
+
+  test("asks for a reload when the data block is another page's", () => {
+    expect(noteText({ kind: 'reload' })).toBe("Reload this page to read this car's options");
+  });
+
+  test('says nothing for a car of no saved model', () => {
+    expect(noteText({ kind: 'none' })).toBeNull();
+  });
+});
+
+describe('noteCarPage', () => {
+  test('sends the worker what the data block says, and nothing that must not be kept', async () => {
+    give(JSON.stringify(block));
+    await note();
+    expect(sendMessage.mock.calls).toEqual([
+      [
+        {
+          type: 'car-page-seen',
+          id,
+          result: {
+            kind: 'car',
+            car: {
+              id,
+              make: 'BMW',
+              model: 'X5 ESTATE',
+              price: 40000,
+              exDemo: false,
+              options: ['Tow Bar'],
+            },
+          },
+        },
+      ],
+    ]);
+  });
+
+  test.each<[string, string | null]>([
+    ['no data block', null],
+    ['a data block that is not JSON', '{ broken'],
+    ['a data block of another shape', '[1, 2]'],
+  ])('tells the worker of a car page with %s', async (_, text) => {
+    if (text !== null) give(text);
+    await note();
+    expect(sendMessage).toHaveBeenCalledWith({
+      type: 'car-page-seen',
+      id,
+      result: { kind: 'unreadable' },
+    });
+  });
+
+  test('does nothing on a page that is not a car page', async () => {
+    give(JSON.stringify(block));
+    await note('/used-cars');
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(hosts()).toHaveLength(0);
+  });
+
+  test('puts a named note with its words in a shadow root, and changes nothing else', async () => {
+    const link = document.body.firstElementChild!;
+    await note();
+    expect(hosts()).toHaveLength(1);
+    const section = noteRoot().querySelector('section')!;
+    expect(section.getAttribute('aria-label')).toBe('Pick of the Lot');
+    expect(words()).toBe('1 option read.');
+    expect(link.outerHTML).toBe('<a href="/">Made-up home</a>');
+    expect(document.body.textContent).not.toContain('read');
+  });
+
+  test('is there before its words, so that a screen reader says them', async () => {
+    await noteCarPage(document, `/vehicle-details/${id}`);
+    expect(words()).toBe('');
+    await vi.runAllTimersAsync();
+    expect(words()).toBe('1 option read.');
+  });
+
+  test('puts a name from storage in as text, never as HTML', async () => {
+    answers({ kind: 'read', options: 2, missing: ['<img src=x>'], notListed: [] });
+    await note();
+    expect(noteRoot().querySelector('img')).toBeNull();
+    expect(words()).toBe('2 options read. Missing: <img src=x>.');
+  });
+
+  test('can be closed with its button', async () => {
+    await note();
+    const close = noteRoot().querySelector('button')!;
+    expect(close.type).toBe('button');
+    expect(close.textContent).toBe('Close');
+    expect(close.getAttribute('aria-label')).toBe('Close the Pick of the Lot note');
+    close.click();
+    expect(hosts()).toHaveLength(0);
+  });
+
+  test('has one note, however often it is asked for', async () => {
+    await note();
+    await note();
+    expect(hosts()).toHaveLength(1);
+  });
+
+  const buttons = () => [...noteRoot().querySelectorAll('button')].map((each) => each.textContent);
+
+  test('reloads the page when the Reload button is pressed, and not before', async () => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { reload });
+    answers({ kind: 'reload' });
+    await note();
+    expect(buttons()).toEqual(['Reload', 'Close']);
+    const button = noteRoot().querySelector('button')!;
+    expect(button.type).toBe('button');
+    expect(reload).not.toHaveBeenCalled();
+    button.click();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  test('has no Reload button on any other note', async () => {
+    await note();
+    expect(buttons()).toEqual(['Close']);
+  });
+
+  test('takes the note away on a page that is not a car page', async () => {
+    await note();
+    await note('/used-cars');
+    expect(hosts()).toHaveLength(0);
+  });
+
+  test('shows no note for a page that was left before the worker answered', async () => {
+    let reply = () => {};
+    sendMessage.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          reply = () => done({ ok: true, value: readNote });
+        }),
+    );
+    const asked = noteCarPage(document, `/vehicle-details/${id}`);
+    await note('/used-cars');
+    reply();
+    await asked;
+    await vi.runAllTimersAsync();
+    expect(hosts()).toHaveLength(0);
+  });
+
+  const couldNotSave = "Couldn't save what this page says. Try again.";
+  const failed = () => sendMessage.mockResolvedValue({ ok: false, error: 'storage' });
+
+  test('says in plain words that what the page says could not be saved', async () => {
+    failed();
+    await note();
+    expect(hosts()).toHaveLength(1);
+    expect(noteRoot().querySelector('section')!.getAttribute('aria-label')).toBe('Pick of the Lot');
+    expect(words()).toBe(couldNotSave);
+    expect(buttons()).toEqual(['Close']);
+  });
+
+  test.each(['failed', 'invalid'])(
+    "says in plain words that the car couldn't be checked when the answer is '%s'",
+    async (error) => {
+      sendMessage.mockResolvedValue({ ok: false, error });
+      await note();
+      expect(words()).toBe(
+        "Pick of the Lot couldn't check this car. Reload the page to try again.",
+      );
+      expect(buttons()).toEqual(['Close']);
+    },
+  );
+
+  test('says nothing of a failed save for a page that was left before the worker answered', async () => {
+    let reply = () => {};
+    sendMessage.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          reply = () => done({ ok: false, error: 'storage' });
+        }),
+    );
+    const asked = noteCarPage(document, `/vehicle-details/${id}`);
+    await note('/used-cars');
+    reply();
+    await asked;
+    await vi.runAllTimersAsync();
+    expect(hosts()).toHaveLength(0);
+  });
+
+  /** What is left of `chrome.runtime` for a page that was open while the extension was updated: no id. */
+  const contextGone = () => vi.stubGlobal('chrome', { runtime: { sendMessage } });
+  const noAnswers: [string, () => void][] = [
+    [
+      'the message is rejected',
+      () => sendMessage.mockRejectedValue(new Error('Receiving end does not exist.')),
+    ],
+    ['there is no answer', () => sendMessage.mockResolvedValue(undefined)],
+  ];
+
+  test('shows no note for a car of no saved model', async () => {
+    answers({ kind: 'none' });
+    await note();
+    expect(hosts()).toHaveLength(0);
+  });
+
+  test.each(noAnswers)('shows no note when the context is gone and %s', async (_, arrange) => {
+    contextGone();
+    arrange();
+    await note();
+    expect(hosts()).toHaveLength(0);
+  });
+
+  test.each(noAnswers)(
+    "says in plain words that the car couldn't be checked when %s",
+    async (_, arrange) => {
+      arrange();
+      await note();
+      expect(words()).toBe(
+        "Pick of the Lot couldn't check this car. Reload the page to try again.",
+      );
+      expect(buttons()).toEqual(['Close']);
+    },
+  );
+
+  test('says nothing of a missing answer for a page that was left', async () => {
+    let reply = () => {};
+    sendMessage.mockImplementationOnce(
+      () =>
+        new Promise((_, fail) => {
+          reply = () => fail(new Error('The message channel closed.'));
+        }),
+    );
+    const asked = noteCarPage(document, `/vehicle-details/${id}`);
+    await note('/used-cars');
+    reply();
+    await asked;
+    await vi.runAllTimersAsync();
+    expect(hosts()).toHaveLength(0);
+  });
+});
+
+describe('followCarPages', () => {
+  const other = '0a1b2c3d-1111-4222-8333-000000000002';
+
+  // A page of its own for each test, so that no earlier watcher sees what a later test does.
+  let page: Document;
+  const noteOf = () => page.querySelector('pick-of-the-lot-note');
+  const said = () => noteOf()?.shadowRoot!.querySelector('[role="status"]')?.textContent;
+
+  /** What the site does on a move within it: a new address, and then other things on the page. */
+  async function move(path: string): Promise<void> {
+    history.pushState(null, '', path);
+    page.querySelector('main')!.textContent = path;
+    await vi.advanceTimersByTimeAsync(1_000);
+  }
+
+  /** Loads the page at this path, with a data block that is the block of the car with `id`. */
+  async function load(path: string): Promise<void> {
+    history.pushState(null, '', path);
+    followCarPages(page);
+    await vi.advanceTimersByTimeAsync(1_000);
+  }
+
+  beforeEach(() => {
+    page = document.implementation.createHTMLDocument('Made up');
+    page.body.innerHTML = '<main></main>';
+    const script = page.createElement('script');
+    script.id = '__NEXT_DATA__';
+    script.type = 'application/json';
+    script.textContent = JSON.stringify(block);
+    page.body.append(script);
+    sendMessage.mockImplementation(async (message) => {
+      const { result } = message as { result: { kind: string } };
+      return { ok: true, value: result.kind === 'other-page' ? { kind: 'reload' } : readNote };
+    });
+  });
+
+  afterEach(() => {
+    history.pushState(null, '', '/');
+  });
+
+  const sent = () => sendMessage.mock.calls.map(([message]) => message);
+  const otherPage = (car: string) => ({
+    type: 'car-page-seen',
+    id: car,
+    result: { kind: 'other-page' },
+  });
+
+  test('notes the car page that was loaded', async () => {
+    await load(`/vehicle-details/${id}`);
+    expect(sent()).toHaveLength(1);
+    expect(said()).toBe('1 option read.');
+  });
+
+  test('asks for a reload on a move from a search to a car page', async () => {
+    await load('/used-cars');
+    expect(sendMessage).not.toHaveBeenCalled();
+    await move(`/vehicle-details/${other}`);
+    expect(sent()).toEqual([otherPage(other)]);
+    expect(said()).toBe("Reload this page to read this car's options");
+  });
+
+  test("sends nothing of the first car's on a move to another", async () => {
+    await load(`/vehicle-details/${id}`);
+    sendMessage.mockClear();
+    await move(`/vehicle-details/${other}`);
+    expect(sent()).toEqual([otherPage(other)]);
+    expect(said()).toBe("Reload this page to read this car's options");
+  });
+
+  test('takes the note away on a move to a page that is not a car page', async () => {
+    await load(`/vehicle-details/${id}`);
+    await move('/used-cars');
+    expect(noteOf()).toBeNull();
+    expect(sent()).toHaveLength(1);
+  });
+
+  test('leaves a closed note closed while the car stays the same', async () => {
+    await load(`/vehicle-details/${id}`);
+    noteOf()!.remove();
+    await move(`/vehicle-details/${id}/?photo=2`);
+    expect(noteOf()).toBeNull();
+    expect(sent()).toHaveLength(1);
+  });
+
+  test('sees a move that only changes the text on the page', async () => {
+    page.querySelector('main')!.textContent = 'A search';
+    await load('/used-cars');
+    history.pushState(null, '', `/vehicle-details/${other}`);
+    page.querySelector('main')!.firstChild!.nodeValue = 'A car';
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sent()).toEqual([otherPage(other)]);
+  });
+});

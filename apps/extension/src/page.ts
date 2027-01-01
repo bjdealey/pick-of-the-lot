@@ -1,0 +1,45 @@
+import type { Answer } from '@pick-of-the-lot/shared';
+
+// What the extension's own pages share.
+
+export function find<Found extends Element>(page: Document, selector: string): Found {
+  const found = page.querySelector<Found>(selector);
+  if (!found) throw new Error(`${page.title || 'The page'} has no ${selector}`);
+  return found;
+}
+
+/** Puts the reason under its field, whose id it is with `-why`, or takes it away. */
+export function say(field: HTMLInputElement | HTMLTextAreaElement, why: string): void {
+  field.setAttribute('aria-invalid', String(why !== ''));
+  find(field.ownerDocument, `#${field.id}-why`).textContent = why;
+}
+
+/** Makes what a list on this page is built of. Text is put in as text, never as HTML. */
+export function maker(page: Document) {
+  function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = '') {
+    const made = page.createElement(tag);
+    made.textContent = text;
+    return made;
+  }
+
+  /** A button whose `data-action` says what it does. */
+  function action(name: string, text: string, label?: string): HTMLButtonElement {
+    const button = element('button', text);
+    button.type = 'button';
+    button.dataset.action = name;
+    if (label) button.setAttribute('aria-label', label);
+    return button;
+  }
+
+  return { element, action };
+}
+
+/** Asks the worker to do it, and says whether it did. */
+export async function send(message: { type: string } & Record<string, unknown>): Promise<boolean> {
+  try {
+    const answer: Answer<null> | undefined = await chrome.runtime.sendMessage(message);
+    return answer?.ok === true;
+  } catch {
+    return false;
+  }
+}

@@ -15,14 +15,151 @@
         max-width: 36rem;
         margin: 2rem auto;
         padding: 0 1rem;
+        /* A name has no limit on its length, and is said in headings, buttons and messages. */
+        overflow-wrap: anywhere;
+      }
+      label {
+        display: block;
+      }
+      ul {
+        padding: 0;
+        list-style: none;
+      }
+      li {
+        margin: 0.5rem 0;
+      }
+      li > span {
+        margin-right: 0.5rem;
+      }
+      input,
+      textarea {
+        max-width: 100%;
+        box-sizing: border-box;
+      }
+      textarea {
+        width: 100%;
+      }
+      li button {
+        margin-right: 0.5rem;
+      }
+      input,
+      textarea,
+      button {
+        font: inherit;
+      }
+      li ul {
+        margin: 0;
+        padding-left: 1.5rem;
+        list-style: disc;
+      }
+      li li {
+        margin: 0;
+      }
+      #must-have-list > li > span {
+        font-weight: bold;
+      }
+      .why {
+        margin: 0.25rem 0 0;
+        font-weight: bold;
       }
     </style>
   </head>
   <body>
     <main>
       <h1>Settings</h1>
-      <label><input type="checkbox" id="show-title" /> Show the title on the page</label>
-      <p id="status" role="status"></p>
+      <!-- novalidate: the script says why a number can't be saved, in text tied to its field. -->
+      <form id="mileage" novalidate aria-labelledby="mileage-heading">
+        <h2 id="mileage-heading">Mileage</h2>
+        <p>
+          <label for="normal-miles">Normal miles a year</label>
+          <input
+            type="number"
+            id="normal-miles"
+            min="1000"
+            max="50000"
+            aria-describedby="normal-miles-why"
+            disabled
+          />
+        </p>
+        <p class="why" id="normal-miles-why"></p>
+        <p>
+          <label for="heavy-miles">Heavy miles a year</label>
+          <input
+            type="number"
+            id="heavy-miles"
+            min="1000"
+            max="50000"
+            aria-describedby="heavy-miles-why"
+            disabled
+          />
+        </p>
+        <p class="why" id="heavy-miles-why"></p>
+        <!-- The fields and the button are disabled until the saved numbers are filled in: loading them can't
+             overwrite what was typed, and Enter doesn't submit. -->
+        <button disabled>Save</button>
+        <p id="status" role="status"></p>
+      </form>
+      <section aria-labelledby="models-heading">
+        <h2 id="models-heading">Models</h2>
+        <p id="no-models" hidden>You don't follow any models yet.</p>
+        <ul id="models" aria-labelledby="models-heading"></ul>
+        <p id="models-status" role="status"></p>
+        <p id="models-full" hidden></p>
+        <form id="model-form" novalidate aria-labelledby="model-form-heading">
+          <h3 id="model-form-heading">Add a model</h3>
+          <p>
+            <label for="make">Make</label>
+            <input id="make" list="makes" autocomplete="off" aria-describedby="make-why" />
+          </p>
+          <p class="why" id="make-why"></p>
+          <p>
+            <label for="model">Model</label>
+            <input id="model" list="model-names" autocomplete="off" aria-describedby="model-why" />
+          </p>
+          <p class="why" id="model-why"></p>
+          <datalist id="makes"></datalist>
+          <datalist id="model-names"></datalist>
+          <button id="model-save" disabled>Add model</button>
+          <button type="button" id="model-cancel" hidden>Cancel editing</button>
+        </form>
+      </section>
+      <!-- Hidden until a model's Must-haves button is pressed. -->
+      <section id="must-haves" aria-labelledby="must-haves-heading" hidden>
+        <h2 id="must-haves-heading" tabindex="-1">Must-haves</h2>
+        <p id="no-must-haves" hidden>No must-haves yet.</p>
+        <ul id="must-have-list" aria-labelledby="must-haves-heading"></ul>
+        <p id="must-haves-status" role="status"></p>
+        <p id="must-haves-full" hidden></p>
+        <form id="must-have-form" novalidate aria-labelledby="must-have-form-heading">
+          <h3 id="must-have-form-heading">Add a must-have</h3>
+          <p>
+            <label for="must-have-name">Name</label>
+            <input
+              id="must-have-name"
+              list="starter-names"
+              autocomplete="off"
+              aria-describedby="must-have-name-why"
+            />
+          </p>
+          <p class="why" id="must-have-name-why"></p>
+          <datalist id="starter-names"></datalist>
+          <p>
+            <label for="must-have-wordings">Other wordings, one on each line (up to 9)</label>
+            <textarea
+              id="must-have-wordings"
+              rows="5"
+              aria-describedby="must-have-wordings-hint must-have-wordings-why"
+            ></textarea>
+          </p>
+          <p id="must-have-wordings-hint">
+            A listing may use any of these for the must-have. Its name always counts.
+          </p>
+          <p class="why" id="must-have-wordings-why"></p>
+          <button id="must-have-save">Add must-have</button>
+          <button type="button" id="must-have-cancel" hidden>Cancel changes</button>
+        </form>
+        <p><button type="button" id="must-haves-close">Close must-haves</button></p>
+      </section>
     </main>
     <script type="module" src="./settings.ts"></script>
   </body>

@@ -21,3 +21,22 @@ At most 1,000 cars are kept, and each for 30 days after it was last seen.
 ## Consequences
 
 Nothing leaves the computer. Removing the extension deletes everything. The `cars` value is written whole each time, which is fine at this size.
+
+## 2027-01-01: one exception, in `chrome.storage.session`
+
+The ids of the cars whose own pages said that they aren't used ones are kept under `notUsed` in
+`chrome.storage.session`, not in `chrome.storage.local`. Only the worker writes them, one write after another like the
+rest.
+
+**Why it is needed.** A card can't say whether a car is used; only the car's page can. Such a car is deleted, but an
+open tab may send its cards again, for example after a model is saved, and that would add it back. The worker stops
+after half a minute without work, so it can't remember the ids itself.
+
+**Why not `local`.** The list is for tabs that are already open, so it doesn't need to outlast the browser session. The
+limits of 30 days and 1,000 cars don't cover it, so in `local` it would grow with no end.
+
+**What follows.** The consequences above still hold. Chrome keeps session storage in memory and clears it when the
+extension is disabled, reloaded or updated, and when the browser restarts, so removing the extension leaves none of it
+([Chrome's storage reference](https://developer.chrome.com/docs/extensions/reference/api/storage#storage_areas)).
+The list only stops cards that a tab sends again: a card on a newly loaded page is stored as any other, until the car's
+page is next opened.

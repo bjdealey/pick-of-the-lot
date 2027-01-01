@@ -1,0 +1,102 @@
+import {
+  isCarId,
+  parseCarPage,
+  productName,
+  type Answer,
+  type CarId,
+  type CarPageNote,
+} from '@pick-of-the-lot/shared';
+import { contextGone, removeNote, showNote } from './note.ts';
+
+// A car page: its data block is read and sent to the worker, and a note says what came of it.
+
+/** The element that holds the note. */
+const noteTag = 'pick-of-the-lot-note';
+
+/** The id of the car whose page is at this path, or null when it isn't a car page's. */
+export function carIdOf(path: string): CarId | null {
+  const id = /^\/vehicle-details\/([^/]+)\/?$/.exec(path)?.[1]?.toLowerCase();
+  return isCarId(id) ? id : null;
+}
+
+/** What the note says when the worker couldn't save what the page said. */
+const couldNotSave = "Couldn't save what this page says. Try again.";
+
+/** What the note says when something else went wrong in the worker. */
+const couldNotCheck = `${productName} couldn't check this car. Reload the page to try again.`;
+
+/** What the note says, or null when there is to be none. */
+export function noteText(note: CarPageNote): string | null {
+  switch (note.kind) {
+    case 'read': {
+      const { options, missing, notListed } = note;
+      const sentences = [`${options} ${options === 1 ? 'option' : 'options'} read.`];
+      if (missing.length > 0) sentences.push(`Missing: ${missing.join(', ')}.`);
+      if (notListed.length > 0) {
+        sentences.push(`Not listed, worth checking: ${notListed.join(', ')}.`);
+      }
+      return sentences.join(' ');
+    }
+    case 'gone':
+      return 'This car is no longer for sale.';
+    case 'unreadable':
+      return "This car's details couldn't be read. Sytner may have changed the page.";
+    case 'reload':
+      // The data block is another page's: the one that was loaded, before a move within the site.
+      return "Reload this page to read this car's options";
+    default:
+      return null;
+  }
+}
+
+/** The JSON in the page's data block, or nothing when there is none to be had. */
+function dataBlockOf(page: Document): unknown {
+  try {
+    return JSON.parse(page.querySelector('script#__NEXT_DATA__')?.textContent ?? '');
+  } catch {
+    return undefined;
+  }
+}
+
+/** How many pages have been noted, so that an answer about one that was left is dropped. */
+let noted = 0;
+
+/** On a car page, tells the worker what the data block says and shows the note that it answers with. */
+export async function noteCarPage(page: Document, path: string): Promise<void> {
+  const turn = ++noted;
+  removeNote(page, noteTag);
+  const id = carIdOf(path);
+  if (!id) return;
+  const result = parseCarPage(dataBlockOf(page), id);
+  let answer: Answer<CarPageNote> | undefined;
+  try {
+    answer = await chrome.runtime.sendMessage({ type: 'car-page-seen', id, result });
+  } catch {
+    // The worker didn't start or didn't answer, or the context is gone: told apart below.
+    answer = undefined;
+  }
+  // The extension was updated while this page was open, so it stops without a message.
+  if (turn !== noted || (!answer && contextGone())) return;
+  let words: string | null;
+  if (answer?.ok) words = noteText(answer.value);
+  else words = answer?.error === 'storage' ? couldNotSave : couldNotCheck;
+  if (words) showNote(page, noteTag, words, answer?.ok && answer.value.kind === 'reload');
+}
+
+/** Notes the page that was loaded, and each car page that a move within the site then reaches. */
+export function followCarPages(page: Document): void {
+  let car = carIdOf(location.pathname);
+  void noteCarPage(page, location.pathname);
+  // The site moves without a page load, and says nothing of it here. It does change what's on the page.
+  new MutationObserver(() => {
+    const now = carIdOf(location.pathname);
+    if (now === car) return;
+    car = now;
+    void noteCarPage(page, location.pathname);
+  }).observe(page.documentElement, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+  });
+}

@@ -1,0 +1,495 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { SavedModel } from '@pick-of-the-lot/shared';
+import { beforeEach, expect, test, vi } from 'vitest';
+import { onMessage } from './messages.ts';
+import { setUp } from './models-form.ts';
+
+/** What is in storage. The real worker writes it, and the page reads it. */
+let stored: Record<string, unknown> = {};
+const get = vi.fn();
+const set = vi.fn();
+const sendMessage = vi.fn();
+let changed: (changes: Record<string, unknown>, area: string) => void;
+
+const own = 'chrome-extension://abc/';
+
+/** What the worker answers, from a page of the extension. */
+const worker = (message: unknown) =>
+  new Promise((done) => {
+    onMessage(message, { id: 'abc', url: `${own}settings.html` }, done);
+  });
+
+const html = readFileSync(join(import.meta.dirname, 'settings.html'), 'utf8');
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  stored = {};
+  get.mockImplementation(async () => structuredClone(stored));
+  set.mockImplementation(async (items: Record<string, unknown>) => {
+    stored = { ...stored, ...structuredClone(items) };
+  });
+  sendMessage.mockImplementation(worker);
+  vi.stubGlobal('chrome', {
+    storage: {
+      local: { get, set },
+      onChanged: { addListener: (listener: typeof changed) => (changed = listener) },
+    },
+    runtime: { id: 'abc', getURL: (path: string) => own + path, sendMessage },
+  });
+  document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
+});
+
+const x5: SavedModel = { id: 'one', make: 'BMW', model: 'X5', mustHaves: [] };
+const a4: SavedModel = {
+  id: 'two',
+  make: 'Audi',
+  model: 'A4',
+  mustHaves: [{ name: 'Tow bar', wordings: ['Tow bar', 'towbar'] }],
+};
+const ten = Array.from({ length: 10 }, (_, n) => ({ ...x5, id: `m${n}`, model: `X${n}` }));
+
+const byId = <Found extends HTMLElement = HTMLElement>(id: string) =>
+  document.getElementById(id) as Found;
+const make = () => byId<HTMLInputElement>('make');
+const model = () => byId<HTMLInputElement>('model');
+const form = () => byId('model-form');
+const submit = () => byId<HTMLButtonElement>('model-save');
+const cancelEditing = () => byId<HTMLButtonElement>('model-cancel');
+const status = () => byId('models-status').textContent;
+const heading = () => byId('model-form-heading').textContent;
+
+/** The button in the list with this name, as a screen reader gives it. */
+function button(name: string): HTMLButtonElement {
+  const found = [...byId('models').querySelectorAll('button')].find(
+    (each) => (each.getAttribute('aria-label') ?? each.textContent) === name,
+  );
+  if (!found) throw new Error(`there is no button ${name}`);
+  return found;
+}
+
+const names = () => [...byId('models').querySelectorAll('li span')].map((each) => each.textContent);
+const options = (list: string) => [...byId(list).querySelectorAll('option')].map((o) => o.value);
+
+function type(field: HTMLInputElement, text: string): void {
+  field.value = text;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function add(typedMake: string, typedModel: string): void {
+  type(make(), typedMake);
+  type(model(), typedModel);
+  submit().click();
+}
+
+const says = (text: string) => vi.waitFor(() => expect(status()).toBe(text));
+const failed = "Couldn't save. Nothing was changed.";
+const sent = () => sendMessage.mock.calls.map(([message]) => message);
+
+test('has an empty form and no list when nothing is saved', async () => {
+  await setUp(document);
+  expect(make().value).toBe('');
+  expect(model().value).toBe('');
+  expect(names()).toEqual([]);
+  expect(byId('no-models').hidden).toBe(false);
+  expect(byId('models-full').hidden).toBe(true);
+  expect(form().hidden).toBe(false);
+  expect(heading()).toBe('Add a model');
+  expect(submit().textContent).toBe('Add model');
+  expect(submit().disabled).toBe(false);
+  expect(cancelEditing().hidden).toBe(true);
+  expect(status()).toBe('');
+});
+
+test('lists the saved models, each with buttons that name it', async () => {
+  stored = { models: [x5, a4] };
+  await setUp(document);
+  expect(names()).toEqual(['BMW X5', 'Audi A4']);
+  expect(byId('no-models').hidden).toBe(true);
+  button('Edit BMW X5');
+  button('Remove Audi A4');
+});
+
+test('takes no model until the saved ones are read', async () => {
+  get.mockReturnValue(new Promise(() => {}));
+  void setUp(document);
+  expect(submit().disabled).toBe(true);
+  add('BMW', 'X5');
+  expect(sendMessage).not.toHaveBeenCalled();
+});
+
+test('adds a model through the worker, and is then ready for the next', async () => {
+  await setUp(document);
+  add('  Land Rover ', ' Defender ');
+  await says('Added Land Rover Defender.');
+  expect(sent()).toEqual([
+    {
+      type: 'save-model',
+      model: {
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        make: 'Land Rover',
+        model: 'Defender',
+        mustHaves: [],
+      },
+    },
+  ]);
+  expect(names()).toEqual(['Land Rover Defender']);
+  expect(make().value).toBe('');
+  expect(model().value).toBe('');
+  expect(document.activeElement).toBe(make());
+
+  add('BMW', 'X5');
+  await says('Added BMW X5.');
+  expect(names()).toEqual(['Land Rover Defender', 'BMW X5']);
+});
+
+test.each([
+  ['', 'X5', 'Enter a make.', ''],
+  ['BMW', '  ', '', 'Enter a model.'],
+  ['', '', 'Enter a make.', 'Enter a model.'],
+])(
+  'does not save make %j with model %j, and the field says why',
+  async (typedMake, typedModel, makeWhy, modelWhy) => {
+    await setUp(document);
+    add(typedMake, typedModel);
+    expect(status()).toBe('Not saved.');
+    expect(byId('make-why').textContent).toBe(makeWhy);
+    expect(byId('model-why').textContent).toBe(modelWhy);
+    expect(make().getAttribute('aria-invalid')).toBe(String(makeWhy !== ''));
+    expect(model().getAttribute('aria-invalid')).toBe(String(modelWhy !== ''));
+    expect(document.activeElement).toBe(makeWhy ? make() : model());
+    expect(sendMessage).not.toHaveBeenCalled();
+  },
+);
+
+test('edits a model, keeping its id and must-haves', async () => {
+  stored = { models: [x5, a4] };
+  await setUp(document);
+  button('Edit Audi A4').click();
+  expect(heading()).toBe('Edit Audi A4');
+  expect(submit().textContent).toBe('Save changes');
+  expect(cancelEditing().hidden).toBe(false);
+  expect(make().value).toBe('Audi');
+  expect(model().value).toBe('A4');
+  expect(document.activeElement).toBe(make());
+
+  type(model(), 'A6');
+  submit().click();
+  await says('Saved.');
+  expect(sent()).toEqual([{ type: 'save-model', model: { ...a4, model: 'A6' } }]);
+  expect(names()).toEqual(['BMW X5', 'Audi A6']);
+  expect(heading()).toBe('Add a model');
+  expect(make().value).toBe('');
+  expect(document.activeElement).toBe(button('Edit Audi A6'));
+});
+
+test('leaves a model as it was when editing is cancelled', async () => {
+  stored = { models: [x5] };
+  await setUp(document);
+  button('Edit BMW X5').click();
+  type(model(), 'X3');
+  cancelEditing().click();
+  expect(heading()).toBe('Add a model');
+  expect(cancelEditing().hidden).toBe(true);
+  expect(make().value).toBe('');
+  expect(model().value).toBe('');
+  expect(document.activeElement).toBe(button('Edit BMW X5'));
+  expect(sendMessage).not.toHaveBeenCalled();
+});
+
+const failures = [
+  ["answers 'storage'", () => sendMessage.mockResolvedValue({ ok: false, error: 'storage' })],
+  ["answers 'limit'", () => sendMessage.mockResolvedValue({ ok: false, error: 'limit' })],
+  ['gives no answer', () => sendMessage.mockResolvedValue(undefined)],
+  ["can't be reached", () => sendMessage.mockRejectedValue(new Error('gone'))],
+  ["can't write", () => set.mockRejectedValue(new Error('full'))],
+] as const;
+
+test.each(failures)('keeps what was typed when the worker %s', async (_, fail) => {
+  fail();
+  await setUp(document);
+  add('BMW', 'X5');
+  await says(failed);
+  expect(make().value).toBe('BMW');
+  expect(model().value).toBe('X5');
+  expect(names()).toEqual([]);
+
+  // The same model again, so that it can't be added twice.
+  submit().click();
+  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+  expect(sent()[1]).toEqual(sent()[0]);
+});
+
+test.each(failures)('stays in the edit when the worker %s', async (_, fail) => {
+  stored = { models: [x5] };
+  fail();
+  await setUp(document);
+  button('Edit BMW X5').click();
+  type(model(), 'X3');
+  submit().click();
+  await says(failed);
+  expect(heading()).toBe('Edit BMW X5');
+  expect(model().value).toBe('X3');
+  expect(names()).toEqual(['BMW X5']);
+});
+
+test('sends one save for a form that is submitted twice', async () => {
+  await setUp(document);
+  add('BMW', 'X5');
+  submit().click();
+  await says('Added BMW X5.');
+  expect(sendMessage).toHaveBeenCalledTimes(1);
+});
+
+test('asks on the page before removing, and can be cancelled', async () => {
+  stored = { models: [x5, a4] };
+  await setUp(document);
+  button('Remove BMW X5').click();
+
+  const group = byId('models').querySelector('[role="group"]')!;
+  const question = byId(group.getAttribute('aria-labelledby')!);
+  expect(question.textContent).toBe('Remove BMW X5? Its cars are removed too.');
+  expect(document.activeElement).toBe(button('Cancel'));
+  expect(sendMessage).not.toHaveBeenCalled();
+
+  button('Cancel').click();
+  expect(byId('models').querySelector('[role="group"]')).toBeNull();
+  expect(document.activeElement).toBe(button('Remove BMW X5'));
+  expect(names()).toEqual(['BMW X5', 'Audi A4']);
+  expect(sendMessage).not.toHaveBeenCalled();
+});
+
+test('asks about one model at a time', async () => {
+  stored = { models: [x5, a4] };
+  await setUp(document);
+  button('Remove BMW X5').click();
+  button('Remove Audi A4').click();
+  expect(byId('models').querySelectorAll('[role="group"]')).toHaveLength(1);
+  button('Edit BMW X5');
+});
+
+test('removes a model once confirmed, and moves to the next one', async () => {
+  stored = { models: [x5, a4] };
+  await setUp(document);
+  button('Remove BMW X5').click();
+  button('Remove BMW X5').click();
+  await says('Removed BMW X5.');
+  expect(sent()).toEqual([{ type: 'remove-model', id: 'one' }]);
+  expect(names()).toEqual(['Audi A4']);
+  expect(document.activeElement).toBe(button('Edit Audi A4'));
+
+  button('Remove Audi A4').click();
+  button('Remove Audi A4').click();
+  await says('Removed Audi A4.');
+  expect(names()).toEqual([]);
+  expect(byId('no-models').hidden).toBe(false);
+  expect(document.activeElement).toBe(make());
+});
+
+test('moves to the model before when the last one is removed', async () => {
+  stored = { models: [x5, a4] };
+  await setUp(document);
+  button('Remove Audi A4').click();
+  button('Remove Audi A4').click();
+  await says('Removed Audi A4.');
+  expect(document.activeElement).toBe(button('Edit BMW X5'));
+});
+
+test.each(failures)('keeps the question when removing and the worker %s', async (_, fail) => {
+  stored = { models: [x5] };
+  fail();
+  await setUp(document);
+  button('Remove BMW X5').click();
+  // As a keyboard or a mouse does: the focus is on the button that is pressed.
+  button('Remove BMW X5').focus();
+  button('Remove BMW X5').click();
+  await says(failed);
+  expect(byId('models').querySelectorAll('li')).toHaveLength(1);
+  expect(document.activeElement).toBe(button('Remove BMW X5'));
+  button('Cancel');
+});
+
+test('empties the form when the model being edited is removed', async () => {
+  stored = { models: [x5] };
+  await setUp(document);
+  button('Edit BMW X5').click();
+  button('Remove BMW X5').click();
+  button('Remove BMW X5').click();
+  await says('Removed BMW X5.');
+  expect(heading()).toBe('Add a model');
+  expect(make().value).toBe('');
+  expect(model().value).toBe('');
+});
+
+// The question takes the place of the row's Edit button, which is where the focus goes next.
+test.each([
+  ['1 model', [x5]],
+  ['10 models, which hide the form', ten],
+])(
+  'closes the question when editing that model is cancelled, with %s',
+  async (_, models: SavedModel[]) => {
+    const { model: name } = models[0]!;
+    stored = { models };
+    await setUp(document);
+    button(`Edit BMW ${name}`).click();
+    button(`Remove BMW ${name}`).click();
+    cancelEditing().click();
+    expect(byId('models').querySelector('[role="group"]')).toBeNull();
+    expect(document.activeElement).toBe(button(`Edit BMW ${name}`));
+    expect(sendMessage).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  ['1 model', [x5]],
+  ['10 models, which hide the form', ten],
+])('closes the question when that model is saved, with %s', async (_, models: SavedModel[]) => {
+  const { model: name } = models[0]!;
+  stored = { models };
+  await setUp(document);
+  button(`Edit BMW ${name}`).click();
+  button(`Remove BMW ${name}`).click();
+  type(model(), 'Z4');
+  submit().click();
+  await says('Saved.');
+  expect(byId('models').querySelector('[role="group"]')).toBeNull();
+  expect(document.activeElement).toBe(button('Edit BMW Z4'));
+});
+
+test('leaves the question about another model open when editing is cancelled', async () => {
+  stored = { models: [x5, a4] };
+  await setUp(document);
+  button('Edit BMW X5').click();
+  button('Remove Audi A4').click();
+  cancelEditing().click();
+  expect(byId('models').querySelector('[role="group"]')).not.toBeNull();
+  expect(document.activeElement).toBe(button('Edit BMW X5'));
+});
+
+test('takes no eleventh model, and says so', async () => {
+  stored = { models: ten.slice(1) };
+  await setUp(document);
+  add('BMW', 'X0');
+  await says('Added BMW X0.');
+  expect(form().hidden).toBe(true);
+  expect(byId('models-full').hidden).toBe(false);
+  expect(byId('models-full').textContent).toBe(
+    'You follow 10 models. No more can be added until you remove one.',
+  );
+  expect(document.activeElement).toBe(button('Edit BMW X0'));
+});
+
+test('still edits a model when there are 10, and takes another once one is gone', async () => {
+  stored = { models: ten };
+  await setUp(document);
+  expect(form().hidden).toBe(true);
+
+  button('Edit BMW X3').click();
+  expect(form().hidden).toBe(false);
+  expect(document.activeElement).toBe(make());
+  cancelEditing().click();
+  expect(form().hidden).toBe(true);
+  expect(document.activeElement).toBe(button('Edit BMW X3'));
+
+  button('Remove BMW X3').click();
+  button('Remove BMW X3').click();
+  await says('Removed BMW X3.');
+  expect(form().hidden).toBe(false);
+  expect(byId('models-full').hidden).toBe(true);
+});
+
+const seen = [
+  { make: 'BMW', model: 'X5' },
+  { make: 'BMW', model: '3 Series' },
+  { make: 'Audi', model: 'A4' },
+  { make: 'bmw', model: 'x5' },
+  { make: 'Ford' },
+  'Mini',
+  null,
+];
+
+test('suggests the makes and models that were seen on cards', async () => {
+  stored = { seenModels: seen };
+  await setUp(document);
+  expect(make().getAttribute('list')).toBe('makes');
+  expect(model().getAttribute('list')).toBe('model-names');
+  expect(options('makes')).toEqual(['BMW', 'Audi']);
+  expect(options('model-names')).toEqual(['X5', '3 Series', 'A4']);
+});
+
+test("narrows the models to the typed make's", async () => {
+  stored = { seenModels: seen };
+  await setUp(document);
+  type(make(), ' audi ');
+  expect(options('model-names')).toEqual(['A4']);
+  type(make(), 'Tesla');
+  expect(options('model-names')).toEqual([]);
+  type(make(), '');
+  expect(options('model-names')).toEqual(['X5', '3 Series', 'A4']);
+
+  stored = { ...stored, models: [a4] };
+  changed({ models: {} }, 'local');
+  await vi.waitFor(() => button('Edit Audi A4'));
+  button('Edit Audi A4').click();
+  expect(options('model-names')).toEqual(['A4']);
+});
+
+test('takes a make and model that no card had', async () => {
+  stored = { seenModels: seen };
+  await setUp(document);
+  add('Tesla', 'Model 3');
+  await says('Added Tesla Model 3.');
+});
+
+test('follows changes in storage, keeping what is typed and where the focus is', async () => {
+  stored = { models: [x5] };
+  await setUp(document);
+  type(make(), 'Fo');
+  button('Remove BMW X5').focus();
+
+  stored = { models: [x5, a4], seenModels: seen };
+  changed({ models: {}, seenModels: {} }, 'local');
+  await vi.waitFor(() => expect(names()).toEqual(['BMW X5', 'Audi A4']));
+  expect(options('makes')).toEqual(['BMW', 'Audi']);
+  expect(make().value).toBe('Fo');
+  expect(document.activeElement).toBe(button('Remove BMW X5'));
+});
+
+test('keeps what is typed when the model being edited goes elsewhere', async () => {
+  stored = { models: [x5] };
+  await setUp(document);
+  button('Edit BMW X5').click();
+  type(model(), 'X3');
+
+  stored = { models: [] };
+  changed({ models: {} }, 'local');
+  await vi.waitFor(() => expect(heading()).toBe('Add a model'));
+  expect(model().value).toBe('X3');
+  expect(submit().textContent).toBe('Add model');
+});
+
+test('no longer says what it did once something is typed', async () => {
+  await setUp(document);
+  add('BMW', 'X5');
+  await says('Added BMW X5.');
+  type(make(), 'A');
+  expect(status()).toBe('');
+});
+
+test('shows a name from storage as text', async () => {
+  stored = { models: [{ ...x5, make: '<img src=x>' }] };
+  await setUp(document);
+  expect(names()).toEqual(['<img src=x> X5']);
+  expect(byId('models').querySelector('img')).toBeNull();
+});
+
+test('says so when the saved models can not be read, and takes no change', async () => {
+  get.mockRejectedValue(new Error('broken'));
+  await setUp(document);
+  expect(status()).toBe("Your models couldn't be read. Reload this page to try again.");
+  expect(make().disabled).toBe(true);
+  expect(model().disabled).toBe(true);
+  expect(submit().disabled).toBe(true);
+  expect(byId('no-models').hidden).toBe(true);
+});

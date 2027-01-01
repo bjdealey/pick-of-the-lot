@@ -1,28 +1,59 @@
-import { readSettings, saveSettings } from './stored.ts';
+import { find, say, send } from './page.ts';
+import { isMiles, readSettings } from './stored.ts';
 
-/** Fills the settings page in, and saves each change. */
+/** Why this number of miles can't be saved, or nothing when it can. */
+function whyNot(miles: number): string {
+  if (!Number.isInteger(miles)) return 'Enter a whole number.';
+  return isMiles(miles) ? '' : 'Enter a number from 1,000 to 50,000.';
+}
+
+/** Fills the settings page in, and saves what is submitted. */
 export async function setUp(page: Document): Promise<void> {
-  const box = page.querySelector<HTMLInputElement>('#show-title');
-  const status = page.querySelector('#status');
-  if (!box || !status) throw new Error('settings.html has no #show-title or no #status');
+  const form = find<HTMLFormElement>(page, '#mileage');
+  const normal = find<HTMLInputElement>(page, '#normal-miles');
+  const heavy = find<HTMLInputElement>(page, '#heavy-miles');
+  const button = find<HTMLButtonElement>(page, '#mileage button');
+  const status = find(page, '#status');
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    status.textContent = '';
+    const normalMiles = normal.valueAsNumber;
+    const heavyMiles = heavy.valueAsNumber;
+    let normalWhy = whyNot(normalMiles);
+    let heavyWhy = whyNot(heavyMiles);
+    if (!normalWhy && !heavyWhy && normalMiles >= heavyMiles) {
+      normalWhy = 'Normal miles must be below heavy miles.';
+      heavyWhy = 'Heavy miles must be above normal miles.';
+    }
+    say(normal, normalWhy);
+    say(heavy, heavyWhy);
+    if (normalWhy || heavyWhy) {
+      (normalWhy ? normal : heavy).focus();
+      status.textContent = 'Not saved.';
+      return;
+    }
+    status.textContent = (await send({
+      type: 'save-settings',
+      settings: { normalMiles, heavyMiles },
+    }))
+      ? 'Saved.'
+      : "Couldn't save. Nothing was changed.";
+  });
+  // "Saved." is no longer true of what is being typed.
+  form.addEventListener('input', () => {
+    status.textContent = '';
+  });
 
   try {
-    box.checked = (await readSettings()).showTitle;
+    const { normalMiles, heavyMiles } = await readSettings();
+    normal.value = String(normalMiles);
+    heavy.value = String(heavyMiles);
   } catch {
-    box.disabled = true;
     status.textContent = "Your settings couldn't be read. Reload this page to try again.";
     return;
   }
-  box.addEventListener('change', async () => {
-    const showTitle = box.checked;
-    status.textContent = '';
-    try {
-      await saveSettings({ showTitle });
-      status.textContent = 'Saved.';
-    } catch {
-      // Nothing reports errors for the user, so the page says it.
-      box.checked = !showTitle;
-      status.textContent = "That couldn't be saved. Try again.";
-    }
-  });
+  normal.disabled = false;
+  heavy.disabled = false;
+  button.disabled = false;
 }
