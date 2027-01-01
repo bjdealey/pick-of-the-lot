@@ -64,6 +64,21 @@ test('takes no save until the numbers are filled in', async () => {
   expect(sendMessage).not.toHaveBeenCalled();
 });
 
+test('takes no typing in the number fields until the saved numbers are in them', async () => {
+  let answer!: (stored: object) => void;
+  get.mockReturnValue(new Promise((done) => (answer = done)));
+  const ready = setUp(document);
+  expect(normal().disabled).toBe(true);
+  expect(heavy().disabled).toBe(true);
+
+  answer({ settings: { normalMiles: 8_000, heavyMiles: 20_000 } });
+  await ready;
+  expect(normal().value).toBe('8000');
+  expect(heavy().value).toBe('20000');
+  expect(normal().disabled).toBe(false);
+  expect(heavy().disabled).toBe(false);
+});
+
 test('asks the worker to save the numbers, and writes nothing itself', async () => {
   await setUp(document);
   await save('8000', '20000');

@@ -128,6 +128,8 @@ async function press(page: Page, target: Locator, key = 'Enter'): Promise<void> 
 
 /** Goes to a field with Tab, and types this over what is in it. */
 async function typeIn(page: Page, field: Locator, text: string): Promise<void> {
+  // Tab passes over a field that is disabled, as the mileage ones are until the saved numbers are in them.
+  await expect(field).toBeEnabled();
   await tabTo(page, field);
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.type(text);
