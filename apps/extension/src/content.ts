@@ -4,10 +4,13 @@
 import { followCarPages } from './car-note.ts';
 import { watchCards } from './watch-cards.ts';
 
-followCarPages(document);
+const readCarAgain = followCarPages(document);
 const readCardsAgain = watchCards(document);
 
 // The worker sends this after a change in Settings, or to a car, in any tab.
 chrome.runtime.onMessage.addListener((message: { type?: unknown } | null) => {
-  if (message?.type === 'judgements-changed') readCardsAgain();
+  if (message?.type !== 'judgements-changed') return;
+  // The car page first: its read holds more than a card does.
+  readCarAgain();
+  readCardsAgain();
 });
