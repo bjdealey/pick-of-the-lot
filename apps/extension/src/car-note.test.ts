@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { CarPageNote } from '@pick-of-the-lot/shared';
+import type { CarPageNote, Verdicts } from '@pick-of-the-lot/shared';
 import { carIdOf, followCarPages, noteCarPage, noteText } from './car-note.ts';
-import { colours, font, shapes } from './looks.ts';
+import { colours, font, labelStyles, shapes, toneColours } from './looks.ts';
 
 const id = '0a1b2c3d-1111-4222-8333-000000000001';
 
@@ -25,8 +25,7 @@ const block = {
   },
 };
 
-// The note doesn't say the verdicts yet.
-const verdicts: Extract<CarPageNote, { kind: 'read' }>['verdicts'] = {
+const verdicts: Verdicts = {
   score: { shown: 90, tone: 'good' },
   price: { words: 'Not compared', tone: 'neutral' },
   mileage: { words: 'Not judged', tone: 'neutral' },
@@ -47,7 +46,11 @@ function give(text: string): void {
 
 const hosts = () => document.querySelectorAll('pick-of-the-lot-note');
 const noteRoot = () => hosts()[0]!.shadowRoot!;
-const words = () => noteRoot().querySelector('[role="status"]')?.textContent;
+const status = () => noteRoot().querySelector('[role="status"]')!;
+/** What was read, or what else the note has to say. */
+const words = () => status().querySelector('p')!.textContent;
+const verdictItems = () => [...status().querySelectorAll('li')];
+const shown = () => verdictItems().map((item) => [item.textContent, item.dataset.tone]);
 
 /** Notes the car page at this path, and waits until what the note says is in it. */
 async function note(path = `/vehicle-details/${id}`): Promise<void> {
@@ -204,6 +207,101 @@ describe('noteCarPage', () => {
     expect(noteRoot().querySelector('img')).toBeNull();
     expect(words()).toBe('2 options read. Missing: <img src=x>.');
   });
+
+  const judged: Verdicts = {
+    score: { shown: 92, tone: 'good' },
+    price: { words: 'Good price', tone: 'good' },
+    mileage: { words: 'High miles', tone: 'caution' },
+    mustHaves: { words: 'Not listed: Tow bar', tone: 'caution' },
+  };
+  const readAs = (verdicts: Verdicts): CarPageNote => ({
+    kind: 'read',
+    options: 110,
+    missing: [],
+    notListed: ['Tow bar'],
+    verdicts,
+  });
+
+  test('shows the score and the three verdicts, and then what was read', async () => {
+    answers(readAs(judged));
+    await note();
+    expect(shown()).toEqual([
+      ['Score 92 out of 100', 'good'],
+      ['Good price', 'good'],
+      ['High miles', 'caution'],
+      ['Not listed: Tow bar', 'caution'],
+    ]);
+    expect(words()).toBe('110 options read. Not listed, worth checking: Tow bar.');
+    expect(status().lastElementChild!.tagName).toBe('P');
+  });
+
+  test('gives each verdict the look of its tone, with its mark', async () => {
+    answers(
+      readAs({
+        score: { shown: 55, tone: 'bad' },
+        price: { words: 'Fair price', tone: 'neutral' },
+        mileage: { words: 'Normal miles', tone: 'good' },
+        mustHaves: { words: 'Options not read', tone: 'caution' },
+      }),
+    );
+    await note();
+    expect(shown().map(([, tone]) => tone)).toEqual(['bad', 'neutral', 'good', 'caution']);
+    expect(verdictItems().map((item) => item.querySelector('svg') !== null)).toEqual([
+      true,
+      false,
+      true,
+      true,
+    ]);
+    expect(noteRoot().querySelector('style')!.textContent).toContain(labelStyles);
+  });
+
+  test('says "No score" for a car that lacks a must-have', async () => {
+    answers(
+      readAs({ ...judged, score: null, mustHaves: { words: 'Missing: Tow bar', tone: 'bad' } }),
+    );
+    await note();
+    expect(shown()).toEqual([
+      ['No score', 'neutral'],
+      ['Good price', 'good'],
+      ['High miles', 'caution'],
+      ['Missing: Tow bar', 'bad'],
+    ]);
+    expect(status().textContent).not.toContain('out of 100');
+  });
+
+  test('is one message for a screen reader, which hears the score and then the verdicts', async () => {
+    answers(readAs(judged));
+    await noteCarPage(document, `/vehicle-details/${id}`);
+    // Nothing is in it yet, so that all of it comes as one change.
+    expect(status().textContent).toBe('');
+    await vi.runAllTimersAsync();
+    expect(noteRoot().querySelectorAll('[role="status"]')).toHaveLength(1);
+    expect(status().textContent).toBe(
+      'Score 92 out of 100Good priceHigh milesNot listed: Tow bar' +
+        '110 options read. Not listed, worth checking: Tow bar.',
+    );
+    // What the score is out of is heard, and not seen.
+    const heard = status().querySelector('.heard')!;
+    expect(heard.textContent).toBe(' out of 100');
+    expect(heard.getAttribute('aria-hidden')).toBeNull();
+  });
+
+  test('puts a name in a verdict in as text, never as HTML', async () => {
+    answers(readAs({ ...judged, mustHaves: { words: 'Missing: <img src=x>', tone: 'bad' } }));
+    await note();
+    expect(noteRoot().querySelector('img')).toBeNull();
+    expect(verdictItems().at(-1)!.textContent).toBe('Missing: <img src=x>');
+  });
+
+  test.each<CarPageNote>([{ kind: 'gone' }, { kind: 'unreadable' }, { kind: 'reload' }])(
+    'has no verdicts on the note of a $kind answer',
+    async (answer) => {
+      answers(answer);
+      await note();
+      expect(noteRoot().querySelector('ul')).toBeNull();
+      expect(status().textContent).toBe(noteText(answer));
+    },
+  );
 
   test('can be closed with its button', async () => {
     await note();
@@ -362,8 +460,9 @@ describe('the look of the note', () => {
   test('has no colour but the light ones of looks.ts, in light and in dark', async () => {
     await note();
     const { page, ink, line, control, action, link } = colours;
+    const ofTones = Object.values(toneColours).flatMap((tone) => [tone.fill, tone.ink]);
     expect(new Set(styles().match(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\([^)]*\)/gi))).toEqual(
-      new Set([page, ink, line, control, action, link]),
+      new Set([page, ink, line, control, action, link, ...ofTones]),
     );
     expect(styles()).not.toContain('prefers-color-scheme');
   });
@@ -406,7 +505,7 @@ describe('followCarPages', () => {
   // A page of its own for each test, so that no earlier watcher sees what a later test does.
   let page: Document;
   const noteOf = () => page.querySelector('pick-of-the-lot-note');
-  const said = () => noteOf()?.shadowRoot!.querySelector('[role="status"]')?.textContent;
+  const said = () => noteOf()?.shadowRoot!.querySelector('[role="status"] p')?.textContent;
 
   /** What the site does on a move within it: a new address, and then other things on the page. */
   async function move(path: string): Promise<void> {

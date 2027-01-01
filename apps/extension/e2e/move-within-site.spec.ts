@@ -16,6 +16,9 @@ const carPage = (id: string) => new URL(`vehicle-details/${id}`, address).href;
 const noteIn = (page: Page) => page.getByRole('region', { name: 'Pick of the Lot' });
 const reloadIn = (page: Page) => noteIn(page).getByRole('button', { name: 'Reload' });
 const askFor = "Reload this page to read this car's options";
+/** The score and the three verdicts on the note, and what it says was read. */
+const verdictsIn = (page: Page) => noteIn(page).getByRole('status').getByRole('listitem');
+const readIn = (page: Page) => noteIn(page).getByRole('status').getByRole('paragraph');
 
 /** The note adds nothing to wait for when there is none. */
 const settle = (page: Page) => page.waitForTimeout(1_000);
@@ -93,7 +96,13 @@ test('asks for a reload after a move from a search to a car page @smoke', async 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(640);
   await page.keyboard.press('Enter');
 
-  await expect(noteIn(page).getByRole('status')).toHaveText('16 options read.');
+  await expect(readIn(page)).toHaveText('16 options read.');
+  await expect(verdictsIn(page)).toHaveText([
+    'Score 90 out of 100',
+    'Not compared',
+    'Normal miles',
+    'None set',
+  ]);
   await expect(marked(page)).toHaveCount(0);
   await expect(reloadIn(page)).toHaveCount(0);
   expect((await storedCars(extension))[first]!.options).toHaveLength(16);
@@ -106,7 +115,7 @@ test("never stores one car's facts for the next one", async ({ extension, page, 
   await sample(search, 'plain');
 
   await page.goto(carPage(first));
-  await expect(noteIn(page).getByRole('status')).toHaveText('16 options read.');
+  await expect(readIn(page)).toHaveText('16 options read.');
   const before = await storedCars(extension);
   expect(Object.keys(before)).toEqual([first]);
 
@@ -121,7 +130,9 @@ test("never stores one car's facts for the next one", async ({ extension, page, 
 
   await page.bringToFront();
   await reloadIn(page).click();
-  await expect(noteIn(page).getByRole('status')).toHaveText('2 options read.');
+  await expect(readIn(page)).toHaveText('2 options read.');
+  // The second sample has no year, so its miles can't be judged.
+  await expect(verdictsIn(page).nth(2)).toHaveText('Not judged');
   await expect(marked(page)).toHaveCount(0);
   const after = await storedCars(extension);
   expect(after[second]).toMatchObject({ mileage: 9000, options: ['Tow Bar', 'Head Up Display'] });

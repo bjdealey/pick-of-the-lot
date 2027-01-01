@@ -1,5 +1,5 @@
 import { productName } from '@pick-of-the-lot/shared';
-import { colours, font, shapes } from './looks.ts';
+import { colours, font, labelStyles, shapes } from './looks.ts';
 
 // A note of the extension's own in the page, for a car page and for the cards that couldn't be checked. The page is
 // another party's, so all that's added to it is one element. Its shadow root keeps the styles of each apart, and the
@@ -28,7 +28,9 @@ const styles = `
     border: ${shapes.line} solid ${colours.line}; border-radius: ${corner};
     background: ${colours.page}; color: ${colours.ink}; font: 400 14px/1.4 ${font};
   }
-  p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  [role='status'] { display: flex; flex-direction: column; gap: ${2 * step}px; min-width: 0; }
+  ul { display: flex; flex-wrap: wrap; gap: ${step}px; margin: 0; padding: 0; list-style: none; }
+  p { margin: 0; overflow-wrap: anywhere; }
   button {
     min-height: 32px; padding: ${step}px ${3 * step}px;
     border: ${shapes.line} solid ${colours.control}; border-radius: ${corner};
@@ -36,6 +38,7 @@ const styles = `
   }
   button.primary { border-color: ${colours.action}; background: ${colours.action}; color: ${colours.page}; }
   button:focus-visible { outline: 2px solid ${colours.link}; outline-offset: 2px; }
+  ${labelStyles}
 `;
 
 export const removeNote = (page: Document, tag: string) => page.querySelector(tag)?.remove();
@@ -48,20 +51,36 @@ function buttonOf(page: Document, words: string, press: () => void): HTMLButtonE
   return button;
 }
 
-/** Puts a note with these words in the page, which has none of this tag, with a Reload button if it asks for one. */
-export function showNote(page: Document, tag: string, words: string, asksForReload = false): void {
+/** What a note has besides its words. */
+export interface NoteExtras {
+  /** For a note that asks for one. */
+  reloadButton?: boolean;
+  /** Labels that are listed before the words, as `toneLabel` makes them. */
+  labels?: HTMLLIElement[];
+}
+
+/** Puts a note with these words in the page, which has none of this tag. */
+export function showNote(
+  page: Document,
+  tag: string,
+  words: string,
+  { reloadButton = false, labels = [] }: NoteExtras = {},
+): void {
   const style = page.createElement('style');
   style.textContent = styles;
   const box = page.createElement('section');
   box.setAttribute('aria-label', productName);
+  // All that it says is in one status, which a screen reader says as one message.
+  const status = page.createElement('div');
+  status.setAttribute('role', 'status');
   const line = page.createElement('p');
-  line.setAttribute('role', 'status');
+  status.append(line);
   // A name of its own, which the page's styles for its elements don't match.
   const host = page.createElement(tag);
   const close = buttonOf(page, 'Close', () => host.remove());
   close.setAttribute('aria-label', `Close the ${productName} note`);
-  box.append(line);
-  if (asksForReload) {
+  box.append(status);
+  if (reloadButton) {
     const reload = buttonOf(page, 'Reload', () => location.reload());
     // The main one of the note.
     reload.className = 'primary';
@@ -72,6 +91,11 @@ export function showNote(page: Document, tag: string, words: string, asksForRelo
   // First, so that the keyboard and a screen reader come to it without going through the whole page.
   page.body.prepend(host);
   setTimeout(() => {
+    if (labels.length > 0) {
+      const list = page.createElement('ul');
+      list.append(...labels);
+      line.before(list);
+    }
     line.textContent = words;
   }, wordsAfterMs);
 }

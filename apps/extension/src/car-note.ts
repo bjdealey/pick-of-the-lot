@@ -5,10 +5,13 @@ import {
   type Answer,
   type CarId,
   type CarPageNote,
+  type Verdicts,
 } from '@pick-of-the-lot/shared';
+import { scoreLabel, toneLabel } from './looks.ts';
 import { contextGone, removeNote, showNote } from './note.ts';
 
-// A car page: its data block is read and sent to the worker, and a note says what came of it.
+// A car page: its data block is read and sent to the worker, and a note says what came of it: for a car that was
+// read, its score and three verdicts too.
 
 /** The element that holds the note. */
 const noteTag = 'pick-of-the-lot-note';
@@ -25,7 +28,16 @@ const couldNotSave = "Couldn't save what this page says. Try again.";
 /** What the note says when something else went wrong in the worker. */
 const couldNotCheck = `${productName} couldn't check this car. Reload the page to try again.`;
 
-/** What the note says, or null when there is to be none. */
+/** The score and the three verdicts of a car. One that lacks a must-have has no score, which is said. */
+function verdictLabels(page: Document, verdicts: Verdicts): HTMLLIElement[] {
+  const { score, price, mileage, mustHaves } = verdicts;
+  return [
+    score ? scoreLabel(page, score.shown, score.tone) : toneLabel(page, 'No score', 'neutral'),
+    ...[price, mileage, mustHaves].map(({ words, tone }) => toneLabel(page, words, tone)),
+  ];
+}
+
+/** The words of the note, or null when there is to be none. */
 export function noteText(note: CarPageNote): string | null {
   switch (note.kind) {
     case 'read': {
@@ -77,10 +89,15 @@ export async function noteCarPage(page: Document, path: string): Promise<void> {
   }
   // The extension was updated while this page was open, so it stops without a message.
   if (turn !== noted || (!answer && contextGone())) return;
+  const answered = answer?.ok ? answer.value : null;
   let words: string | null;
-  if (answer?.ok) words = noteText(answer.value);
-  else words = answer?.error === 'storage' ? couldNotSave : couldNotCheck;
-  if (words) showNote(page, noteTag, words, answer?.ok && answer.value.kind === 'reload');
+  if (answered) words = noteText(answered);
+  else words = answer?.ok === false && answer.error === 'storage' ? couldNotSave : couldNotCheck;
+  if (!words) return;
+  showNote(page, noteTag, words, {
+    reloadButton: answered?.kind === 'reload',
+    labels: answered?.kind === 'read' ? verdictLabels(page, answered.verdicts) : [],
+  });
 }
 
 /** Notes the page that was loaded, and each car page that a move within the site then reaches. */

@@ -8,7 +8,7 @@ import {
   type SeenCar,
 } from '@pick-of-the-lot/shared';
 import { readCard } from './cards.ts';
-import { colours, font, labelStyles, shapes, toneLabel } from './looks.ts';
+import { colours, font, labelStyles, scoreLabel, shapes, toneLabel } from './looks.ts';
 import { contextGone, removeNote, showNote } from './note.ts';
 
 // The labels on Sytner's cards. The page is another party's, so all that's added to a card is one element, after
@@ -28,7 +28,6 @@ const styles = `
   }
   .name { margin: 0; color: ${colours.muted}; font-size: 12px; }
   ul { display: flex; flex-wrap: wrap; gap: ${shapes.step}px; margin: 0; padding: 0; list-style: none; }
-  .heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   ${labelStyles}
 `;
 
@@ -66,17 +65,11 @@ export function removeLabels(from: ParentNode): void {
   for (const host of from.querySelectorAll(labelsTag)) host.remove();
 }
 
-/** A label in the strip. A score also says what it's out of, to a screen reader only. */
-function stripLabel(page: Document, label: Label): HTMLLIElement {
-  const item = toneLabel(page, labelText(label), toneOf(label));
-  if (label.kind === 'score') {
-    const heard = page.createElement('span');
-    heard.className = 'heard';
-    heard.textContent = ' out of 100';
-    item.append(heard);
-  }
-  return item;
-}
+/** A label in the strip. */
+const stripLabel = (page: Document, label: Label): HTMLLIElement =>
+  label.kind === 'score'
+    ? scoreLabel(page, label.score, toneOf(label))
+    : toneLabel(page, labelText(label), toneOf(label));
 
 /** Puts these labels on a card that has none. */
 function showLabels(card: Element, labels: Label[]): void {

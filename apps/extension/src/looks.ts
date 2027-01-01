@@ -1,4 +1,4 @@
-import type { Tone } from '@pick-of-the-lot/shared';
+import { labelText, type Tone } from '@pick-of-the-lot/shared';
 
 // The look of what is added to Sytner's pages, from "How it looks" in the spec. Those pages are always light, so
 // there are only the light colours here. popup.css styles the popup. Nothing here is loaded from an address.
@@ -42,13 +42,14 @@ const toneRules = Object.entries(toneColours).map(
   ([tone, { fill, ink }]) => `[data-tone='${tone}'] { background: ${fill}; color: ${ink}; }`,
 );
 
-/** The styles of the labels that `toneLabel` makes, for the shadow root that they are in. */
+/** The styles of the labels that `toneLabel` and `scoreLabel` make, for the shadow root that they are in. */
 export const labelStyles = `
   [data-tone] {
     display: inline-flex; align-items: center; gap: ${step}px; padding: ${step}px ${2 * step}px;
     border-radius: ${round}; font-weight: 700; overflow-wrap: anywhere;
   }
   [data-tone] svg { flex: none; width: 12px; height: 12px; }
+  .heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   ${toneRules.join('\n  ')}
 `;
 
@@ -80,5 +81,15 @@ export function toneLabel(page: Document, words: string, tone: Tone): HTMLLIElem
   const drawn = marks[tone];
   if (drawn) label.append(markOf(page, drawn));
   label.append(words);
+  return label;
+}
+
+/** A score in the look of its tone. It also says what it's out of, to a screen reader only. */
+export function scoreLabel(page: Document, score: number, tone: Tone): HTMLLIElement {
+  const label = toneLabel(page, labelText({ kind: 'score', score }), tone);
+  const heard = page.createElement('span');
+  heard.className = 'heard';
+  heard.textContent = ' out of 100';
+  label.append(heard);
   return label;
 }
