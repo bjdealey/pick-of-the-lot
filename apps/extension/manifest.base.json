@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "Pick of the Lot",
   "description": "Browser extension that ranks used cars on sytner.co.uk by must-have options, mileage for age, and price for spec",
+  "minimum_chrome_version": "120",
   "icons": { "128": "icon-128.png" },
   "action": { "default_title": "Pick of the Lot" },
   "background": { "service_worker": "worker.js", "type": "module" },
