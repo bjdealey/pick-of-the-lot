@@ -592,3 +592,275 @@ describe('followCarPages', () => {
     expect(sent()).toEqual([otherPage(other)]);
   });
 });
+
+describe('a car page that is read again, after a change', () => {
+  const other = '0a1b2c3d-1111-4222-8333-000000000002';
+  const judged: Verdicts = { ...verdicts, mileage: { words: 'High miles', tone: 'caution' } };
+  const changed: CarPageNote = { ...readNote, verdicts: judged };
+
+  // A page of its own for each test, so that no earlier watcher sees what a later test does.
+  let page: Document;
+  let readAgain: () => void;
+  const noteOf = () => page.querySelector('pick-of-the-lot-note');
+  const root = () => noteOf()!.shadowRoot!;
+  const said = () => root().querySelector('[role="status"] p')!.textContent;
+  const labels = () => [...root().querySelectorAll('li')].map((item) => item.textContent);
+  const buttons = () => [...root().querySelectorAll('button')].map((each) => each.textContent);
+  const close = () => root().querySelector<HTMLButtonElement>('[aria-label^="Close"]')!.click();
+  const sent = () => sendMessage.mock.calls.map(([message]) => message as { again?: boolean });
+  const failure = { ok: false, error: 'storage' };
+  const couldNotSave = "Couldn't save what this page says. Try again.";
+  const askForReload = "Reload this page to read this car's options";
+
+  const wait = () => vi.advanceTimersByTimeAsync(1_000);
+
+  /** Loads the page at this path, with a data block that is the block of the car with `id`. */
+  async function load(path = `/vehicle-details/${id}`): Promise<void> {
+    history.pushState(null, '', path);
+    readAgain = followCarPages(page);
+    await wait();
+  }
+
+  /** What the site does on a move within it: a new address, and then other things on the page. */
+  async function move(path: string): Promise<void> {
+    history.pushState(null, '', path);
+    page.querySelector('main')!.textContent = path;
+    await wait();
+  }
+
+  /** What the content script does on `judgements-changed`. */
+  async function change(): Promise<void> {
+    readAgain();
+    await wait();
+  }
+
+  /** The answer to the next message, which is given when `reply` is called. */
+  function held(): (answer: unknown) => void {
+    let reply: (answer: unknown) => void = () => {};
+    sendMessage.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          reply = done;
+        }),
+    );
+    return (answer) => reply(answer);
+  }
+
+  beforeEach(() => {
+    page = document.implementation.createHTMLDocument('Made up');
+    page.body.innerHTML = '<main></main>';
+    const script = page.createElement('script');
+    script.id = '__NEXT_DATA__';
+    script.type = 'application/json';
+    script.textContent = JSON.stringify(block);
+    page.body.append(script);
+  });
+
+  afterEach(() => {
+    history.pushState(null, '', '/');
+  });
+
+  test('sends the page once more, with again, and changes the note in place', async () => {
+    await load();
+    const host = noteOf();
+    const closeButton = root().querySelector('button');
+    answers(changed);
+    await change();
+    expect(sent()).toEqual([sent()[0], { ...sent()[0], again: true }]);
+    expect(sent()[0]).not.toHaveProperty('again');
+    expect(noteOf()).toBe(host);
+    expect(page.querySelectorAll('pick-of-the-lot-note')).toHaveLength(1);
+    // The button stays the one that it was, so the keyboard's focus stays on it.
+    expect(root().querySelector('button')).toBe(closeButton);
+    expect(labels()).toContain('High miles');
+    expect(labels()).not.toContain('Not judged');
+    expect(root().querySelectorAll('ul')).toHaveLength(1);
+    expect(root().querySelector('[role="status"]')!.lastElementChild!.tagName).toBe('P');
+  });
+
+  test('changes the words, and takes the verdicts away when there are none to give', async () => {
+    await load();
+    answers({ kind: 'gone' });
+    await change();
+    expect(said()).toBe('This car is no longer for sale.');
+    expect(root().querySelector('ul')).toBeNull();
+    answers(changed);
+    await change();
+    expect(said()).toBe('1 option read.');
+    expect(labels()).toContain('High miles');
+  });
+
+  test('touches nothing in a note that says the same, so that it is not announced again', async () => {
+    await load();
+    const seen = vi.fn();
+    const watcher = new MutationObserver(seen);
+    watcher.observe(root(), { subtree: true, childList: true, characterData: true });
+    await change();
+    await change();
+    expect(sent()).toHaveLength(3);
+    expect(seen).not.toHaveBeenCalled();
+    watcher.disconnect();
+  });
+
+  test('says what holds last when the change comes before the words are in the note', async () => {
+    history.pushState(null, '', `/vehicle-details/${id}`);
+    readAgain = followCarPages(page);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(said()).toBe('');
+    answers(changed);
+    readAgain();
+    await wait();
+    expect(labels()).toContain('High miles');
+    expect(root().querySelectorAll('ul')).toHaveLength(1);
+  });
+
+  test('shows only the answer to what was asked last', async () => {
+    await load();
+    const reply = held();
+    readAgain();
+    answers(changed);
+    await change();
+    reply({ ok: true, value: { kind: 'gone' } });
+    await wait();
+    expect(said()).toBe('1 option read.');
+    expect(labels()).toContain('High miles');
+  });
+
+  test('leaves a closed note closed until the next page', async () => {
+    await load();
+    close();
+    answers(changed);
+    await change();
+    expect(noteOf()).toBeNull();
+    // It's still sent, as the change may be what stores the car.
+    expect(sent()).toHaveLength(2);
+    await move(`/vehicle-details/${other}`);
+    expect(noteOf()).not.toBeNull();
+    await move('/used-cars');
+    await move(`/vehicle-details/${id}`);
+    expect(labels()).toContain('High miles');
+  });
+
+  test('keeps asking for a reload, also when the worker then fails', async () => {
+    answers({ kind: 'reload' });
+    await load();
+    await change();
+    expect(said()).toBe(askForReload);
+    expect(buttons()).toEqual(['Reload', 'Close']);
+    sendMessage.mockResolvedValue(failure);
+    await change();
+    expect(said()).toBe(askForReload);
+    expect(buttons()).toEqual(['Reload', 'Close']);
+  });
+
+  test('gives a car whose model was just added its note', async () => {
+    answers({ kind: 'none' });
+    await load();
+    expect(noteOf()).toBeNull();
+    answers(readNote);
+    await change();
+    expect(said()).toBe('1 option read.');
+    expect(sent()[1]).toHaveProperty('again', true);
+  });
+
+  // A tab of cards may reach the worker first: it stores the car without options, and `again` then writes nothing.
+  const fromCard: CarPageNote = { ...readNote, options: 0 };
+
+  test('sends the page as a first read when only its card was stored first', async () => {
+    answers({ kind: 'none' });
+    await load();
+    sendMessage.mockResolvedValueOnce({ ok: true, value: fromCard });
+    answers(readNote);
+    await change();
+    expect(sent().map(({ again }) => again)).toEqual([undefined, true, undefined]);
+    expect(said()).toBe('1 option read.');
+    await change();
+    expect(sent().at(-1)).toHaveProperty('again', true);
+  });
+
+  test('asks no more than once when no option is stored of that first read either', async () => {
+    await load();
+    answers(fromCard);
+    await change();
+    expect(sent().map(({ again }) => again)).toEqual([undefined, true, undefined]);
+    expect(said()).toBe('0 options read.');
+  });
+
+  test('marks a car as gone when only its card was stored first', async () => {
+    const details = { ...block.props.pageProps.vehicleDetails, isUnavailable: true };
+    const gone = { ...block, props: { pageProps: { vehicleDetails: details } } };
+    page.querySelector('#__NEXT_DATA__')!.textContent = JSON.stringify(gone);
+    answers({ kind: 'none' });
+    await load();
+    sendMessage.mockResolvedValueOnce({ ok: true, value: fromCard });
+    answers({ kind: 'gone' });
+    await change();
+    expect(sent().map(({ again }) => again)).toEqual([undefined, true, undefined]);
+    expect(said()).toBe('This car is no longer for sale.');
+  });
+
+  test('takes the note away when its model is removed, and gives it back with the model', async () => {
+    await load();
+    answers({ kind: 'none' });
+    await change();
+    expect(noteOf()).toBeNull();
+    answers(changed);
+    await change();
+    expect(labels()).toContain('High miles');
+  });
+
+  test('puts the note back when the site took it off the page', async () => {
+    await load();
+    noteOf()!.remove();
+    await change();
+    expect(said()).toBe('1 option read.');
+  });
+
+  test('says in the note that the car could not be checked, until it can be', async () => {
+    await load();
+    const host = noteOf();
+    sendMessage.mockResolvedValue({ ok: false, error: 'failed' });
+    await change();
+    expect(said()).toBe("Pick of the Lot couldn't check this car. Reload the page to try again.");
+    expect(root().querySelector('ul')).toBeNull();
+    answers(readNote);
+    await change();
+    expect(said()).toBe('1 option read.');
+    expect(noteOf()).toBe(host);
+    expect(sent().map(({ again }) => again)).toEqual([undefined, true, true]);
+  });
+
+  test('sends a page that the worker never took as a new sighting, until it takes it', async () => {
+    sendMessage.mockResolvedValue(failure);
+    await load();
+    expect(said()).toBe(couldNotSave);
+    await change();
+    answers({ kind: 'reload' });
+    await change();
+    expect(said()).toBe(askForReload);
+    expect(buttons()).toEqual(['Reload', 'Close']);
+    await change();
+    expect(sent().map(({ again }) => again)).toEqual([undefined, undefined, undefined, true]);
+  });
+
+  test('stops without a word when the extension was updated with the page open', async () => {
+    await load();
+    const before = root().innerHTML;
+    vi.stubGlobal('chrome', { runtime: { sendMessage } });
+    sendMessage.mockRejectedValue(new Error('Extension context invalidated.'));
+    await change();
+    expect(root().innerHTML).toBe(before);
+  });
+
+  test('sends nothing on a page that is not a car page', async () => {
+    await load('/used-cars');
+    await change();
+    expect(sendMessage).not.toHaveBeenCalled();
+    await move(`/vehicle-details/${id}`);
+    await move('/used-cars');
+    sendMessage.mockClear();
+    await change();
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(noteOf()).toBeNull();
+  });
+});

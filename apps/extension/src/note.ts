@@ -59,13 +59,20 @@ export interface NoteExtras {
   labels?: HTMLLIElement[];
 }
 
-/** Puts a note with these words in the page, which has none of this tag. */
+/** Says this in a note in place of what it said. */
+export type Say = (words: string, extras?: NoteExtras) => void;
+
+/**
+ * Puts a note with these words in the page, which has none of this tag. `onClose` is called when the user closes it.
+ * Returns what changes it in place.
+ */
 export function showNote(
   page: Document,
   tag: string,
   words: string,
-  { reloadButton = false, labels = [] }: NoteExtras = {},
-): void {
+  extras: NoteExtras = {},
+  onClose: () => void = () => {},
+): Say {
   const style = page.createElement('style');
   style.textContent = styles;
   const box = page.createElement('section');
@@ -73,29 +80,48 @@ export function showNote(
   // All that it says is in one status, which a screen reader says as one message.
   const status = page.createElement('div');
   status.setAttribute('role', 'status');
+  const list = page.createElement('ul');
   const line = page.createElement('p');
   status.append(line);
   // A name of its own, which the page's styles for its elements don't match.
   const host = page.createElement(tag);
-  const close = buttonOf(page, 'Close', () => host.remove());
+  const close = buttonOf(page, 'Close', () => {
+    host.remove();
+    onClose();
+  });
   close.setAttribute('aria-label', `Close the ${productName} note`);
-  box.append(status);
-  if (reloadButton) {
-    const reload = buttonOf(page, 'Reload', () => location.reload());
-    // The main one of the note.
-    reload.className = 'primary';
-    box.append(reload);
-  }
-  box.append(close);
+  const reload = buttonOf(page, 'Reload', () => location.reload());
+  // The main one of the note.
+  reload.className = 'primary';
+  box.append(status, close);
+
+  // Whether the words may be put in yet, what was last said, and what puts it in.
+  let ready = false;
+  let said = '';
+  let fill = () => {};
+  const say: Say = (words, { reloadButton = false, labels = [] } = {}) => {
+    if (!reloadButton) reload.remove();
+    else if (!reload.parentNode) close.before(reload);
+    const content = JSON.stringify([words, labels.map((label) => label.outerHTML)]);
+    // What says the same is left as it is, so that a screen reader doesn't say it again.
+    if (content === said) return;
+    said = content;
+    fill = () => {
+      list.replaceChildren(...labels);
+      if (labels.length === 0) list.remove();
+      else if (!list.parentNode) line.before(list);
+      line.textContent = words;
+    };
+    if (ready) fill();
+  };
+  say(words, extras);
+
   host.attachShadow({ mode: 'open' }).append(style, box);
   // First, so that the keyboard and a screen reader come to it without going through the whole page.
   page.body.prepend(host);
   setTimeout(() => {
-    if (labels.length > 0) {
-      const list = page.createElement('ul');
-      list.append(...labels);
-      line.before(list);
-    }
-    line.textContent = words;
+    ready = true;
+    fill();
   }, wordsAfterMs);
+  return say;
 }
