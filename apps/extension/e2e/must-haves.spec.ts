@@ -31,32 +31,6 @@ function parts(settings: Page) {
   };
 }
 
-/** The settings page with these must-haves stored for a BMW X5, and them open. */
-async function openStored(extension: Extension, count: number): Promise<Page> {
-  const settings = await extension.open('settings.html');
-  await expect(settings.getByRole('button', { name: 'Add model' })).toBeEnabled();
-  await settings.evaluate(
-    (howMany) =>
-      chrome.storage.local.set({
-        models: [
-          {
-            id: 'seeded',
-            make: 'BMW',
-            model: 'X5',
-            mustHaves: Array.from({ length: howMany }, (_, n) => ({
-              name: `Option ${n}`,
-              wordings: [`Option ${n}`],
-            })),
-          },
-        ],
-      }),
-    count,
-  );
-  await settings.getByRole('button', { name: 'Must-haves of BMW X5' }).click();
-  await expect(parts(settings).heading).toBeFocused();
-  return settings;
-}
-
 const panoramic = [
   'Panoramic roof',
   'panoramic sunroof',
@@ -166,7 +140,10 @@ function popupParts(popup: Page) {
     usual: (name: string) => usual.getByRole('button', { name, exact: true }),
     field: form.getByRole('textbox', { name: 'Other must-have' }),
     add: form.getByRole('button', { name: 'Add must-have' }),
-    listed: popup.getByRole('list', { name: 'Must-haves of BMW X5' }).getByRole('listitem'),
+    listed: popup
+      .getByRole('list', { name: 'Must-haves of BMW X5' })
+      .getByRole('listitem')
+      .locator('> span'),
     status: popup.getByRole('status').filter({ hasText: /^(Added|Not saved)/ }),
     full: popup.getByText('BMW X5 has 20 must-haves. Remove one to add another.'),
   };
@@ -215,21 +192,70 @@ test('adds any other must-have by its name, and brings back what was half typed'
   await expect(field).toHaveValue('');
 });
 
+/** A must-have's Wordings button in the popup, and what it opens. */
+function wordingsParts(popup: Page, name: string, count: number) {
+  const form = popup.getByRole('form', { name: `Wordings of ${name}` });
+  return {
+    button: popup.getByRole('button', { name: `Wordings (${count}) of ${name}` }),
+    form,
+    name: form.getByRole('textbox', { name: 'Name' }),
+    others: form.getByRole('textbox', { name: 'Other wordings, one on each line (up to 9)' }),
+    save: form.getByRole('button', { name: 'Save must-have' }),
+    status: form.getByRole('status'),
+    saved: popup.getByRole('status').filter({ hasText: /^Saved\.$/ }),
+  };
+}
+
 test('takes no more than 10 wordings, and says why', async ({ extension }) => {
-  const settings = await openStored(extension, 0);
-  const { name, others, list, status, button } = parts(settings);
-  await name.fill('Sunroof');
+  const popup = await openInPopup(extension, ['Sunroof']);
+  const { button, others, save, status, saved } = wordingsParts(popup, 'Sunroof', 1);
+  await button.click();
   const lines = Array.from({ length: 10 }, (_, n) => `wording ${n}`);
   await others.fill(lines.join('\n'));
-  await button('Add must-have').click();
+  await save.click();
   await expect(status).toHaveText('Not saved.');
   await expect(others).toBeFocused();
   await expect(others).toHaveAccessibleDescription(
     /Enter at most 9 other wordings\. With the name, that makes 10\./,
   );
-  await expect(list.getByRole('button')).toHaveCount(0);
+  await expect(button).toHaveText('Wordings (1)');
 
   await others.fill(lines.slice(1).join('\n'));
-  await button('Add must-have').click();
-  await expect(status).toHaveText('Added Sunroof.');
+  await save.click();
+  await expect(saved).toBeVisible();
+  await expect(wordingsParts(popup, 'Sunroof', 10).button).toBeFocused();
+});
+
+test('changes a name and wordings by keyboard, and brings back what was half typed', async ({
+  extension,
+}) => {
+  const popup = await openInPopup(extension, ['Tow bar', 'Massage seats']);
+  const before = wordingsParts(popup, 'Massage seats', 1);
+  await tabTo(popup, before.button);
+  await popup.keyboard.press('Enter');
+  await expect(before.name).toBeFocused();
+  await popup.keyboard.press('ControlOrMeta+a');
+  await popup.keyboard.type('Ventilated seats');
+  await popup.keyboard.press('Tab');
+  await popup.keyboard.type('cooled seats');
+
+  // Kept as it's typed, and the part that holds it is open again.
+  await popup.reload();
+  await expect(before.name).toHaveValue('Ventilated seats');
+  await expect(before.others).toHaveValue('cooled seats');
+  await expect(before.button).toHaveAttribute('aria-expanded', 'true');
+  await expect(wordingsParts(popup, 'Tow bar', 1).form).toBeHidden();
+
+  await tabTo(popup, before.save);
+  await popup.keyboard.press('Enter');
+  await expect(before.saved).toBeVisible();
+  const after = wordingsParts(popup, 'Ventilated seats', 2);
+  await expect(after.button).toBeFocused();
+  await expect(after.form).toBeHidden();
+
+  await popup.reload();
+  await expect(popupParts(popup).listed).toHaveText(['Tow bar', 'Ventilated seats']);
+  await expect(after.form).toBeHidden();
+  await after.button.click();
+  await expect(after.others).toHaveValue('cooled seats');
 });

@@ -643,3 +643,41 @@ main {
 .why:empty {
   display: none;
 }
+
+/* ----- The open model's must-haves, each with its Wordings button and what that opens ----- */
+
+#open-must-haves {
+  align-self: stretch;
+}
+
+.must-haves > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(2 * var(--step));
+  padding: var(--step) 0;
+  border-top: 1px solid var(--line);
+}
+
+.must-haves form {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(2 * var(--step));
+  padding-bottom: calc(2 * var(--step));
+}
+
+.must-haves [role='status'] {
+  font-weight: 700;
+}
+
+/* The field for the wordings is as wide as its row. */
+.must-haves form > p:has(textarea) {
+  align-self: stretch;
+}
+
+.must-haves textarea {
+  width: 100%;
+}

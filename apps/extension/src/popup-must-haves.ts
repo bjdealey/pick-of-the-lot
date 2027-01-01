@@ -215,5 +215,5 @@ export function mustHavesPart(page: Document, models: MustHavesSaving) {
     render();
   }
 
-  return { show };
+  return { show, isPressed };
 }

@@ -124,7 +124,9 @@ const noMatch = () => byId('no-match').textContent;
 const offers = () => [...byId('seen-models').querySelectorAll('button')];
 const offered = () => offers().map((each) => each.textContent);
 const offer = (name: string) => offers().find((each) => each.textContent === name)!;
-const savedButtons = () => [...byId('models').querySelectorAll<HTMLButtonElement>('li > button')];
+const savedButtons = () => [
+  ...byId('models').querySelectorAll<HTMLButtonElement>(':scope > li > button'),
+];
 const saved = () => savedButtons().map((each) => each.textContent);
 const savedButton = (name: string) => savedButtons().find((each) => each.textContent === name)!;
 /** The names of the saved models that are open. */
@@ -914,14 +916,16 @@ test('keeps one saved model open at a time, and its must-haves are in it', async
   expect(opened()).toEqual(['BMW X5']);
   const panel = () =>
     byId(
-      byId('models').querySelector('[aria-controls]')!.getAttribute('aria-controls')!,
+      byId('models').querySelector(':scope > li > [aria-controls]')!.getAttribute('aria-controls')!,
     ).querySelector('#open-must-haves')!;
   expect(panel().textContent).toBe('No must-haves yet.');
 
   savedButton('Audi A4').click();
   expect(opened()).toEqual(['Audi A4']);
-  expect(byId('models').querySelectorAll('[aria-controls]')).toHaveLength(1);
-  expect([...panel().querySelectorAll('li')].map((each) => each.textContent)).toEqual(['Tow bar']);
+  expect(byId('models').querySelectorAll(':scope > li > [aria-controls]')).toHaveLength(1);
+  expect([...panel().querySelectorAll('li > span')].map((each) => each.textContent)).toEqual([
+    'Tow bar',
+  ]);
   expect(document.activeElement).toBe(savedButton('Audi A4'));
 
   savedButton('Audi A4').click();

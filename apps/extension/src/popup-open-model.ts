@@ -1,18 +1,20 @@
 import type { SavedModel } from '@pick-of-the-lot/shared';
-import { find, maker, say, send } from './page.ts';
+import { find, say, send } from './page.ts';
 import { mustHavesPart, type MustHavesSaving } from './popup-must-haves.ts';
+import { wordingsPart } from './popup-wordings.ts';
 
 // What is in the open model of the popup's Setup: its must-haves, the fields that give it another make and
 // model, and the question before it's removed. popup.html has it, and it's moved into the open model's row. The
-// buttons of the usual must-haves, and the field for any other, are in popup-must-haves.ts.
+// buttons of the usual must-haves, and the field for any other, are in popup-must-haves.ts. The list of those it
+// has, with their wordings, is in popup-wordings.ts.
 
 const fields = ['make', 'model'] as const;
 
 /** What is half typed is kept under the model's id, so that it never ends up in another model. */
 const draftName = (field: (typeof fields)[number], id: string) => `edit-${field}:${id}`;
 
-/** The names of what is half typed in the open model, each with the model's id. */
-const draftOfAModel = /^(?:edit-make|edit-model|own-name):(.*)$/s;
+/** The names of what is half typed in the open model, each with the model's id, which ends the line. */
+const draftOfAModel = /^(?:edit-make|edit-model|own-name|must-have-name|must-have-wordings):(.*)/;
 
 /** What the Models part does for its open one. */
 export interface ModelsPart extends MustHavesSaving {
@@ -31,7 +33,6 @@ export interface ModelsPart extends MustHavesSaving {
 export function openModelPart(page: Document, models: ModelsPart) {
   const { drafts, tell } = models;
   const panel = find<HTMLElement>(page, '#open-model');
-  const mustHaves = find(page, '#open-must-haves');
   const actions = find<HTMLElement>(page, '#model-actions');
   const editButton = find<HTMLButtonElement>(page, '#edit-button');
   const removeButton = find<HTMLButtonElement>(page, '#remove-button');
@@ -45,6 +46,7 @@ export function openModelPart(page: Document, models: ModelsPart) {
   const cancelButton = find<HTMLButtonElement>(page, '#edit-cancel');
   const inputs = { make, model };
   const adding = mustHavesPart(page, models);
+  const wordings = wordingsPart(page, models, adding.isPressed);
 
   /** The open model. */
   let shown: SavedModel | undefined;
@@ -52,21 +54,11 @@ export function openModelPart(page: Document, models: ModelsPart) {
   let editing = false;
   let asking = false;
 
-  const { element } = maker(page);
-
   const hasDraft = (id: string) =>
     fields.some((field) => drafts.get(draftName(field, id)) !== undefined);
 
   function dropDrafts(id: string): void {
     for (const field of fields) drafts.drop(draftName(field, id));
-  }
-
-  function mustHavesOf({ make, model, mustHaves }: SavedModel): HTMLElement {
-    if (mustHaves.length === 0) return element('p', 'No must-haves yet.');
-    const names = element('ul');
-    names.setAttribute('aria-label', `Must-haves of ${make} ${model}`);
-    names.append(...mustHaves.map(({ name }) => element('li', name)));
-    return names;
   }
 
   /** Shows the buttons or the question, and the fields if they're open or hold something half typed. */
@@ -94,9 +86,9 @@ export function openModelPart(page: Document, models: ModelsPart) {
     shown = saved;
     panel.hidden = !saved;
     adding.show(saved);
+    wordings.show(saved);
     if (!saved) return;
     const name = `${saved.make} ${saved.model}`;
-    mustHaves.replaceChildren(mustHavesOf(saved));
     editButton.setAttribute('aria-label', `Edit ${name}`);
     removeButton.setAttribute('aria-label', `Remove ${name}`);
     form.setAttribute('aria-label', `Edit ${name}`);

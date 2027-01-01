@@ -163,9 +163,33 @@ const pressed = () =>
     .filter((each) => each.getAttribute('aria-pressed') === 'true')
     .map((each) => each.textContent);
 const usualStatus = () => byId('usual-status').textContent;
+const rows = () => [...byId('open-must-haves').querySelectorAll('li')];
+const nameIn = (row: HTMLLIElement) => row.querySelector(':scope > span')!.textContent;
 /** The names that the open model lists. */
-const listed = () =>
-  [...byId('open-must-haves').querySelectorAll('li')].map((each) => each.textContent);
+const listed = () => rows().map(nameIn);
+/** A must-have of the open model: its button, and the form that the button opens. */
+function wordingsIn(name: string) {
+  const row = rows().find((each) => nameIn(each) === name);
+  if (!row) throw new Error(`there is no must-have ${name}`);
+  const form = row.querySelector('form')!;
+  return {
+    button: row.querySelector<HTMLButtonElement>(':scope > button')!,
+    form,
+    name: form.querySelector('input')!,
+    others: form.querySelector('textarea')!,
+    save: form.querySelector<HTMLButtonElement>('button:not([type="button"])')!,
+    cancel: form.querySelector<HTMLButtonElement>('button[type="button"]')!,
+    status: () => form.querySelector('[role="status"]')!.textContent,
+  };
+}
+function openWordings(name: string) {
+  wordingsIn(name).button.click();
+  return wordingsIn(name);
+}
+const whyOf = (field: HTMLElement) => byId(`${field.id}-why`).textContent;
+/** What is half typed in a must-have, as it's kept. */
+const draftOf = (field: 'name' | 'wordings', mustHave: string, id = 'one') =>
+  `must-have-${field}:${id}\n${mustHave}`;
 const savedNames = () => saved().map(({ name }) => name);
 /** The field for any other must-have, and its button. */
 const ownField = () => byId<HTMLInputElement>('own-name');
@@ -449,12 +473,15 @@ test('follows what is stored, and leaves the buttons where they are', async () =
   expect(document.activeElement).toBe(usual('Tow bar'));
 });
 
-test('lets the filled wordings be changed before adding', async () => {
-  await open();
-  type(nameField(), 'Tow bar');
-  type(wordingsField(), 'towbar\ntow hitch');
-  submit().click();
-  await says('Added Tow bar.');
+test('lets the filled wordings of a usual must-have be changed', async () => {
+  await openInPopup();
+  usual('Tow bar').click();
+  await settled(1);
+  const tow = openWordings('Tow bar');
+  expect(tow.others.value).toBe('towbar\ntrailer coupling');
+  type(tow.others, 'towbar\ntow hitch');
+  tow.save.click();
+  await usualSays('Saved.');
   expect(saved()).toEqual([{ name: 'Tow bar', wordings: ['Tow bar', 'towbar', 'tow hitch'] }]);
 });
 
@@ -493,64 +520,68 @@ test.each([
 
 const lines = (count: number) => Array.from({ length: count }, (_, n) => `wording ${n}`).join('\n');
 
+const sunroof: MustHave = { name: 'Sunroof', wordings: ['Sunroof'] };
+
 test('takes 10 wordings and no more, and says so', async () => {
-  await open();
-  type(nameField(), 'Sunroof');
-  type(wordingsField(), lines(10));
-  submit().click();
-  expect(status()).toBe('Not saved.');
-  expect(byId('must-have-wordings-why').textContent).toBe(
-    'Enter at most 9 other wordings. With the name, that makes 10.',
-  );
-  expect(wordingsField().getAttribute('aria-invalid')).toBe('true');
-  expect(document.activeElement).toBe(wordingsField());
+  await openInPopup([withMustHaves(sunroof)]);
+  const form = openWordings('Sunroof');
+  type(form.others, lines(10));
+  form.save.click();
+  expect(form.status()).toBe('Not saved.');
+  expect(whyOf(form.others)).toBe('Enter at most 9 other wordings. With the name, that makes 10.');
+  expect(form.others.getAttribute('aria-invalid')).toBe('true');
+  expect(document.activeElement).toBe(form.others);
   expect(sendMessage).not.toHaveBeenCalled();
 
-  type(wordingsField(), lines(9));
-  submit().click();
-  await says('Added Sunroof.');
+  type(form.others, lines(9));
+  form.save.click();
+  await usualSays('Saved.');
   expect(saved()[0]!.wordings).toHaveLength(10);
+  expect(wordingsIn('Sunroof').button.textContent).toBe('Wordings (10)');
 });
 
 test('leaves out empty lines and wordings that are written twice', async () => {
-  await open();
-  type(nameField(), 'Sunroof');
-  type(wordingsField(), '\n sun roof \n\n---\nSunroof\nSun-Roof\n');
-  submit().click();
-  await says('Added Sunroof.');
+  await openInPopup([withMustHaves(sunroof)]);
+  const form = openWordings('Sunroof');
+  type(form.others, '\n sun roof \n\n---\nSunroof\nSun-Roof\n');
+  form.save.click();
+  await usualSays('Saved.');
   expect(saved()).toEqual([{ name: 'Sunroof', wordings: ['Sunroof', 'sun roof'] }]);
+  expect(wordingsIn('Sunroof').others.value).toBe('sun roof');
 });
 
 test('renames a must-have, which renames its first wording', async () => {
-  await open([withMustHaves(towBar, massage)]);
-  button('Edit Tow bar').click();
-  expect(formHeading()).toBe('Edit Tow bar');
-  expect(submit().textContent).toBe('Save must-have');
-  expect(cancelEditing().hidden).toBe(false);
-  expect(nameField().value).toBe('Tow bar');
-  expect(wordingsField().value).toBe('towbar');
-  expect(document.activeElement).toBe(nameField());
+  await openInPopup([withMustHaves(towBar, massage)]);
+  const form = openWordings('Tow bar');
+  expect(form.form.getAttribute('aria-label')).toBe('Wordings of Tow bar');
+  expect(form.save.textContent).toBe('Save must-have');
+  expect(form.form.hidden).toBe(false);
+  expect(form.name.value).toBe('Tow bar');
+  expect(form.others.value).toBe('towbar');
+  expect(document.activeElement).toBe(form.name);
 
-  type(nameField(), 'Trailer hitch');
-  submit().click();
-  await says('Saved.');
+  type(form.name, 'Trailer hitch');
+  form.save.click();
+  await usualSays('Saved.');
   expect(saved()).toEqual([
     { name: 'Trailer hitch', wordings: ['Trailer hitch', 'towbar'] },
     massage,
   ]);
-  expect(names()).toEqual(['Trailer hitch', 'Massage seats']);
-  expect(formHeading()).toBe('Add a must-have');
-  expect(document.activeElement).toBe(button('Edit Trailer hitch'));
+  expect(listed()).toEqual(['Trailer hitch', 'Massage seats']);
+  expect(wordingsIn('Trailer hitch').form.hidden).toBe(true);
+  expect(document.activeElement).toBe(wordingsIn('Trailer hitch').button);
 });
 
 test('adds, changes and removes wordings', async () => {
-  await open([withMustHaves(towBar)]);
+  await openInPopup([withMustHaves(towBar)]);
   const save = async (others: string) => {
-    button('Edit Tow bar').click();
-    type(wordingsField(), others);
-    submit().click();
-    await says('Saved.');
-    return wordingsOf('Tow bar');
+    const form = openWordings('Tow bar');
+    type(form.others, others);
+    form.save.click();
+    await usualSays('Saved.');
+    const { wordings } = saved()[0]!;
+    expect(wordingsIn('Tow bar').button.textContent).toBe(`Wordings (${wordings.length})`);
+    return wordings;
   };
   expect(await save('towbar\ntow hitch')).toEqual(['Tow bar', 'towbar', 'tow hitch']);
   expect(await save('towbar\ntowing hitch')).toEqual(['Tow bar', 'towbar', 'towing hitch']);
@@ -565,15 +596,17 @@ test('fills in the wordings when a must-have without others gets a starter name'
 });
 
 test('leaves a must-have as it was when editing is cancelled', async () => {
-  await open([withMustHaves(towBar)]);
-  button('Edit Tow bar').click();
-  type(nameField(), 'Hitch');
-  cancelEditing().click();
-  expect(formHeading()).toBe('Add a must-have');
-  expect(nameField().value).toBe('');
-  expect(wordingsField().value).toBe('');
-  expect(document.activeElement).toBe(button('Edit Tow bar'));
+  const { drafts } = await openInPopup([withMustHaves(towBar)]);
+  const form = openWordings('Tow bar');
+  type(form.name, 'Hitch');
+  type(form.others, 'hook');
+  form.cancel.click();
+  expect(form.form.hidden).toBe(true);
+  expect(form.name.value).toBe('Tow bar');
+  expect(form.others.value).toBe('towbar');
+  expect(document.activeElement).toBe(form.button);
   expect(sendMessage).not.toHaveBeenCalled();
+  expect(drafts.names()).toEqual([]);
 });
 
 test('removes a must-have, and moves to the one that takes its place', async () => {
@@ -597,14 +630,19 @@ test('moves to the must-have before when the last one is removed', async () => {
   expect(document.activeElement).toBe(button('Edit Tow bar'));
 });
 
-test('empties the form when the must-have being edited is removed', async () => {
-  await open([withMustHaves(towBar)]);
-  button('Edit Tow bar').click();
-  button('Remove Tow bar').click();
-  await says('Removed Tow bar.');
-  expect(formHeading()).toBe('Add a must-have');
-  expect(nameField().value).toBe('');
-  expect(wordingsField().value).toBe('');
+test('closes the wordings of a must-have that is removed', async () => {
+  await openInPopup([withMustHaves(towBar)]);
+  openWordings('Tow bar');
+  usual('Tow bar').click();
+  await settled(1);
+  expect(listed()).toEqual([]);
+
+  usual('Tow bar').click();
+  await settled(2);
+  const again = wordingsIn('Tow bar');
+  expect(again.form.hidden).toBe(true);
+  expect(again.name.value).toBe('Tow bar');
+  expect(again.others.value).toBe('towbar\ntrailer coupling');
 });
 
 const limit = 'BMW X5 has 20 must-haves. Remove one to add another.';
@@ -628,19 +666,19 @@ test('takes no 21st must-have, and says so', async () => {
 });
 
 test('still edits a must-have when there are 20, and takes another once one is gone', async () => {
-  await open([withMustHaves(...many(20))]);
-  expect(form().hidden).toBe(true);
-  expect(full().textContent).toBe(limit);
+  await openInPopup([withMustHaves(towBar, ...many(19))]);
+  expect(ownField().disabled).toBe(true);
+  expect(ownFull().textContent).toBe(limit);
 
-  button('Edit Option 3').click();
-  expect(form().hidden).toBe(false);
-  cancelEditing().click();
-  expect(form().hidden).toBe(true);
+  const form = openWordings('Option 3');
+  expect(form.form.hidden).toBe(false);
+  form.cancel.click();
+  expect(form.form.hidden).toBe(true);
 
-  button('Remove Option 3').click();
-  await says('Removed Option 3.');
-  expect(form().hidden).toBe(false);
-  expect(full().hidden).toBe(true);
+  usual('Tow bar').click();
+  await settled(1);
+  expect(ownField().disabled).toBe(false);
+  expect(ownFull().hidden).toBe(true);
 });
 
 test.each(failures)('keeps what was typed when the worker %s', async (_, fail) => {
@@ -704,28 +742,36 @@ test("closes, and goes back to the model's button", async () => {
 });
 
 test('follows changes in storage, keeping what is typed and where the focus is', async () => {
-  await open([withMustHaves(towBar)]);
-  type(nameField(), 'Heat');
-  button('Remove Tow bar').focus();
+  await openInPopup([withMustHaves(towBar)]);
+  const form = openWordings('Tow bar');
+  type(form.name, 'Heat');
+  form.button.focus();
 
   stored = { models: [{ ...x5, model: 'X3', mustHaves: [towBar, massage] }] };
   changed();
-  await vi.waitFor(() => expect(names()).toEqual(['Tow bar', 'Massage seats']));
-  expect(heading().textContent).toBe('Must-haves of BMW X3');
-  expect(nameField().value).toBe('Heat');
-  expect(document.activeElement).toBe(button('Remove Tow bar'));
+  await vi.waitFor(() => expect(listed()).toEqual(['Tow bar', 'Massage seats']));
+  expect(byId('open-must-haves').querySelector('ul')!.getAttribute('aria-label')).toBe(
+    'Must-haves of BMW X3',
+  );
+  expect(wordingsIn('Tow bar').name.value).toBe('Heat');
+  expect(wordingsIn('Tow bar').form.hidden).toBe(false);
+  expect(document.activeElement).toBe(wordingsIn('Tow bar').button);
 });
 
 test('keeps what is typed when the must-have being edited goes elsewhere', async () => {
-  await open([withMustHaves(towBar)]);
-  button('Edit Tow bar').click();
-  type(nameField(), 'Hitch');
+  const { drafts } = await openInPopup([withMustHaves(towBar)]);
+  type(openWordings('Tow bar').name, 'Hitch');
 
   stored = { models: [x5] };
   changed();
-  await vi.waitFor(() => expect(formHeading()).toBe('Add a must-have'));
-  expect(nameField().value).toBe('Hitch');
-  expect(submit().textContent).toBe('Add must-have');
+  await vi.waitFor(() => expect(listed()).toEqual([]));
+  expect(drafts.get(draftOf('name', 'Tow bar'))).toBe('Hitch');
+
+  stored = { models: [withMustHaves(towBar)] };
+  changed();
+  await vi.waitFor(() => expect(listed()).toEqual(['Tow bar']));
+  expect(wordingsIn('Tow bar').name.value).toBe('Hitch');
+  expect(wordingsIn('Tow bar').form.hidden).toBe(false);
 });
 
 test('closes when its model is removed', async () => {
@@ -737,10 +783,12 @@ test('closes when its model is removed', async () => {
 
 test('shows a name and a wording from storage as text', async () => {
   const markup = '<img src=x>';
-  await open([withMustHaves({ name: markup, wordings: [markup, '<b>bold</b>'] })]);
-  expect(names()).toEqual([markup]);
-  expect(wordingsOf(markup)).toEqual([markup, '<b>bold</b>']);
-  expect(section().querySelector('img, b')).toBeNull();
+  await openInPopup([withMustHaves({ name: markup, wordings: [markup, '<b>bold</b>'] })]);
+  expect(listed()).toEqual([markup]);
+  const form = openWordings(markup);
+  expect(form.name.value).toBe(markup);
+  expect(form.others.value).toBe('<b>bold</b>');
+  expect(byId('open-must-haves').querySelector('img, b')).toBeNull();
 });
 
 test('says so when the must-haves can not be read', async () => {
@@ -853,4 +901,243 @@ test('counts the presses that are not saved yet towards the 20', async () => {
   letGo();
   await settled(2);
   expect(savedNames()).toHaveLength(20);
+});
+
+// The popup's Wordings button on each must-have, and what it opens.
+
+test('has a Wordings button on each must-have, with how many there are', async () => {
+  await openInPopup([withMustHaves(towBar, massage)]);
+  const tow = wordingsIn('Tow bar');
+  expect(tow.button.textContent).toBe('Wordings (2)');
+  expect(tow.button.getAttribute('aria-label')).toBe('Wordings (2) of Tow bar');
+  expect(wordingsIn('Massage seats').button.textContent).toBe('Wordings (1)');
+  expect(tow.button.getAttribute('aria-expanded')).toBe('false');
+  expect(tow.button.getAttribute('aria-controls')).toBe(tow.form.id);
+  expect(tow.form.hidden).toBe(true);
+  expect([...tow.name.labels!].map((each) => each.textContent)).toEqual(['Name']);
+  expect(tow.others.labels![0]!.textContent).toBe('Other wordings, one on each line (up to 9)');
+
+  tow.button.click();
+  expect(tow.button.getAttribute('aria-expanded')).toBe('true');
+  expect(tow.form.hidden).toBe(false);
+  expect(wordingsIn('Massage seats').form.hidden).toBe(true);
+  tow.button.click();
+  expect(tow.button.getAttribute('aria-expanded')).toBe('false');
+  expect(tow.form.hidden).toBe(true);
+});
+
+test.each([
+  ['', 'Enter a name with a letter or a number.'],
+  ['  - ', 'Enter a name with a letter or a number.'],
+  ['massage-SEATS', 'BMW X5 already has this must-have.'],
+])('does not rename a must-have to %j, and the field says why', async (name, why) => {
+  await openInPopup([withMustHaves(towBar, massage)]);
+  const form = openWordings('Tow bar');
+  type(form.name, name);
+  form.save.click();
+  expect(form.status()).toBe('Not saved.');
+  expect(whyOf(form.name)).toBe(why);
+  expect(form.name.getAttribute('aria-invalid')).toBe('true');
+  expect(document.activeElement).toBe(form.name);
+  expect(sendMessage).not.toHaveBeenCalled();
+});
+
+test('takes the same name written another way', async () => {
+  await openInPopup([withMustHaves(towBar)]);
+  const form = openWordings('Tow bar');
+  type(form.name, ' TOW BAR ');
+  form.save.click();
+  await usualSays('Saved.');
+  expect(saved()).toEqual([{ name: 'TOW BAR', wordings: ['TOW BAR', 'towbar'] }]);
+});
+
+test('does not take a name that a press is about to add', async () => {
+  await openInPopup([withMustHaves(massage)]);
+  const letGo = holdWrites();
+  usual('Tow bar').click();
+  const form = openWordings('Massage seats');
+  type(form.name, 'Tow bar');
+  form.save.click();
+  expect(whyOf(form.name)).toBe('BMW X5 already has this must-have.');
+  letGo();
+  await settled(1);
+  expect(savedNames()).toEqual(['Massage seats', 'Tow bar']);
+});
+
+test('does not give two must-haves one name when both are saved at once', async () => {
+  await openInPopup([withMustHaves(towBar, massage)]);
+  const letGo = holdWrites();
+  const tow = openWordings('Tow bar');
+  type(tow.name, 'Hitch');
+  tow.save.click();
+  const seats = openWordings('Massage seats');
+  type(seats.name, 'hitch');
+  seats.save.click();
+  letGo();
+  await vi.waitFor(() => expect(seats.status()).toBe('Not saved.'));
+  expect(whyOf(seats.name)).toBe('BMW X5 already has this must-have.');
+  expect(savedNames()).toEqual(['Hitch', 'Massage seats']);
+});
+
+test("keeps what is half typed under the model's id and the must-have's name", async () => {
+  const audi = { ...a4, mustHaves: [towBar] };
+  const models = [withMustHaves(towBar, massage), audi];
+  const { drafts } = await openInPopup(models);
+  const tow = openWordings('Tow bar');
+  type(tow.name, 'Hitch');
+  type(tow.others, 'towbar\nhook');
+  expect(drafts.get(draftOf('name', 'Tow bar'))).toBe('Hitch');
+  expect(drafts.get(draftOf('wordings', 'Tow bar'))).toBe('towbar\nhook');
+
+  modelButton('Audi A4').click();
+  expect(wordingsIn('Tow bar').form.hidden).toBe(true);
+  expect(wordingsIn('Tow bar').name.value).toBe('Tow bar');
+
+  // The popup, closed and opened again.
+  const kept = Object.fromEntries(drafts.names().map((each) => [each, drafts.get(each)!]));
+  await openInPopup(models, 'BMW X5', kept);
+  const back = wordingsIn('Tow bar');
+  expect(back.form.hidden).toBe(false);
+  expect(back.button.getAttribute('aria-expanded')).toBe('true');
+  expect(back.name.value).toBe('Hitch');
+  expect(back.others.value).toBe('towbar\nhook');
+  expect(wordingsIn('Massage seats').form.hidden).toBe(true);
+});
+
+test('keeps nothing for a field that is as it was saved', async () => {
+  const { drafts } = await openInPopup([withMustHaves(towBar)]);
+  const form = openWordings('Tow bar');
+  type(form.name, 'Tow ba');
+  type(form.name, 'Tow bar');
+  expect(drafts.names()).toEqual([]);
+});
+
+test('clears what was half typed when it is saved', async () => {
+  const { drafts } = await openInPopup([withMustHaves(towBar)]);
+  const form = openWordings('Tow bar');
+  type(form.name, 'Hitch');
+  type(form.others, 'hook');
+  form.save.click();
+  await usualSays('Saved.');
+  expect(drafts.names()).toEqual([]);
+});
+
+test.each(unsaved)('keeps the typed wordings, and says so, when the worker %s', async (_, fail) => {
+  const { drafts } = await openInPopup([withMustHaves(towBar)]);
+  fail();
+  const form = openWordings('Tow bar');
+  type(form.name, 'Hitch');
+  form.save.click();
+  await vi.waitFor(() => expect(form.status()).toBe(failed));
+  expect(form.form.hidden).toBe(false);
+  expect(form.name.value).toBe('Hitch');
+  expect(drafts.get(draftOf('name', 'Tow bar'))).toBe('Hitch');
+  expect(listed()).toEqual(['Tow bar']);
+});
+
+test('sends one save for wordings that are submitted twice', async () => {
+  await openInPopup([withMustHaves(towBar)]);
+  const form = openWordings('Tow bar');
+  form.save.click();
+  form.save.click();
+  await usualSays('Saved.');
+  expect(sendMessage).toHaveBeenCalledTimes(1);
+});
+
+test('keeps what is typed while the must-have is being renamed', async () => {
+  const { drafts } = await openInPopup([withMustHaves(towBar)]);
+  const letGo = holdWrites();
+  const form = openWordings('Tow bar');
+  type(form.name, 'Hitch');
+  form.save.click();
+  type(form.others, 'hook');
+  letGo();
+  await usualSays('Saved.');
+  expect(wordingsIn('Hitch').form.hidden).toBe(false);
+  expect(wordingsIn('Hitch').others.value).toBe('hook');
+  expect(drafts.names()).toEqual([draftOf('wordings', 'Hitch')]);
+});
+
+test('keeps the focus when storage tells of the save before the worker answers', async () => {
+  await openInPopup([withMustHaves(towBar)]);
+  set.mockImplementation(async (items: Record<string, unknown>) => {
+    stored = { ...stored, ...structuredClone(items) };
+    changed();
+    await new Promise((done) => setTimeout(done, 10));
+  });
+  const form = openWordings('Tow bar');
+  type(form.name, 'Hitch');
+  form.save.click();
+  await usualSays('Saved.');
+  expect(listed()).toEqual(['Hitch']);
+  expect(document.activeElement).toBe(wordingsIn('Hitch').button);
+});
+
+test.each([
+  ['the worker answers', () => {}],
+  [
+    'storage tells of it first',
+    () =>
+      set.mockImplementation(async (items: Record<string, unknown>) => {
+        stored = { ...stored, ...structuredClone(items) };
+        changed();
+        await new Promise((done) => setTimeout(done, 10));
+      }),
+  ],
+])(
+  "shows a renamed must-have as saved, not a removed one's half-typed text, when %s",
+  async (_, order) => {
+    const hitch = { name: 'Hitch', wordings: ['Hitch'] };
+    const { drafts } = await openInPopup([withMustHaves(hitch, towBar)]);
+    const old = openWordings('Hitch');
+    type(old.name, 'Hitch ball');
+    type(old.others, 'hook');
+    stored = { models: [withMustHaves(towBar)] };
+    changed();
+    await vi.waitFor(() => expect(listed()).toEqual(['Tow bar']));
+
+    order();
+    const form = openWordings('Tow bar');
+    type(form.name, 'Hitch');
+    form.save.click();
+    await usualSays('Saved.');
+    const renamed = wordingsIn('Hitch');
+    expect(renamed.form.hidden).toBe(true);
+    expect(renamed.button.getAttribute('aria-expanded')).toBe('false');
+    expect(renamed.name.value).toBe('Hitch');
+    expect(renamed.others.value).toBe('towbar');
+    expect(drafts.names()).toEqual([]);
+  },
+);
+
+test('does not bring back a must-have that was removed before its wordings were saved', async () => {
+  await openInPopup([withMustHaves(towBar, massage)]);
+  const letGo = holdWrites();
+  usual('Tow bar').click();
+  const form = openWordings('Tow bar');
+  type(form.name, 'Hitch');
+  form.save.click();
+  letGo();
+  await usualSays("Tow bar was removed, so it wasn't saved.");
+  expect(savedNames()).toEqual(['Massage seats']);
+  expect(listed()).toEqual(['Massage seats']);
+});
+
+test('says so under the models when the model is closed before the wordings can be saved', async () => {
+  const { drafts } = await openInPopup([withMustHaves(towBar)]);
+  sendMessage.mockResolvedValue({ ok: false, error: 'storage' });
+  const form = openWordings('Tow bar');
+  type(form.name, 'Hitch');
+  form.save.click();
+  modelButton('BMW X5').click();
+  await vi.waitFor(() => expect(byId('models-status').textContent).toBe(failed));
+  expect(drafts.get(draftOf('name', 'Tow bar'))).toBe('Hitch');
+});
+
+test('drops the half-typed wordings of a model that has gone', async () => {
+  const { drafts } = await openInPopup([withMustHaves(towBar), a4]);
+  type(openWordings('Tow bar').name, 'Hitch');
+  stored = { models: [a4] };
+  changed();
+  await vi.waitFor(() => expect(drafts.names()).toEqual([]));
 });
