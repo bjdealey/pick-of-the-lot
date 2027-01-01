@@ -32,6 +32,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   stored = {};
   listeners = [];
+  // jsdom lays nothing out, so it has no way to scroll to anything.
+  Element.prototype.scrollIntoView = () => {};
   get.mockImplementation(async () => structuredClone(stored));
   set.mockImplementation(async (items: Record<string, unknown>) => {
     stored = { ...stored, ...structuredClone(items) };

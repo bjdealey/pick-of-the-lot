@@ -6,7 +6,7 @@ import {
   type MustHave,
   type SavedModel,
 } from '@pick-of-the-lot/shared';
-import { find, maker, say, send } from './page.ts';
+import { find, keepFocusInSight, maker, say, sayFailed, send } from './page.ts';
 import type { Drafts } from './popup-view.ts';
 import { isWording, readModels } from './stored.ts';
 
@@ -200,12 +200,14 @@ export function mustHavesPart(
         if (done && outcome.taken) removal = { id, ...outcome.taken, left: asLeft(models.saved()) };
       }
       // Another model may be open by now, or none.
-      else if (shown?.id === id) status.textContent = failed;
+      else if (shown?.id === id) sayFailed(status, failed);
       else models.tell(failed);
       const left = waiting.get(key)!;
       left.changes -= 1;
       if (left.changes === 0) waiting.delete(key);
       render();
+      // Once all is shown as it's to stay.
+      if (!outcome && shown?.id === id) keepFocusInSight(page);
     });
     return done;
   }
