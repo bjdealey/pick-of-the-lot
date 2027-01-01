@@ -26,12 +26,30 @@ function parts(settings: Page) {
   };
 }
 
+/** The popup's Setup, opened in a tab. With no saved model the popup opens on it. */
+function popupParts(popup: Page) {
+  const form = popup.getByRole('form', { name: 'Type a model' });
+  const panel = popup.getByRole('region', { name: 'Models' });
+  return {
+    form,
+    instead: popup.getByRole('button', { name: 'Type a model instead' }),
+    make: form.getByRole('textbox', { name: 'Make' }),
+    model: form.getByRole('textbox', { name: 'Model' }),
+    search: popup.getByRole('searchbox', { name: 'Add a model seen on Sytner' }),
+    hint: panel.getByText('Open a search on Sytner to see its models here.'),
+    saved: popup.getByRole('list', { name: 'Models', exact: true }).getByRole('button'),
+    // The panel's last: the one before it is the search field's.
+    status: panel.getByRole('status').last(),
+    button: (name: string) => popup.getByRole('button', { name, exact: true }),
+  };
+}
+
 /** Types a make and a model into the form, from its Make field, and presses Enter. */
-async function type(settings: Page, make: string, model: string): Promise<void> {
-  await settings.keyboard.type(make);
-  await settings.keyboard.press('Tab');
-  await settings.keyboard.type(model);
-  await settings.keyboard.press('Enter');
+async function type(page: Page, make: string, model: string): Promise<void> {
+  await page.keyboard.type(make);
+  await page.keyboard.press('Tab');
+  await page.keyboard.type(model);
+  await page.keyboard.press('Enter');
 }
 
 /** Replaces what is in the focused field. */
@@ -165,11 +183,79 @@ test('offers what was seen on cards in the popup, and saves the one that is pres
   await expect(search()).toHaveValue('vel');
 });
 
+test('types a model that was not seen, and keeps what is half typed @smoke', async ({
+  extension,
+}) => {
+  let popup = await extension.open('popup.html');
+  let parts = popupParts(popup);
+  // Nothing has been seen, so the fields are open from the start, with the way to Sytner's search.
+  await expect(parts.form).toBeVisible();
+  await expect(parts.instead).toHaveAttribute('aria-expanded', 'true');
+  await expect(parts.hint).toBeVisible();
+  await expect(popup.getByRole('link', { name: 'Search on Sytner' })).toHaveAttribute(
+    'href',
+    'https://www.sytner.co.uk/search',
+  );
+
+  // Once models have been seen, the button opens them.
+  await popup.evaluate(() =>
+    chrome.storage.local.set({ seenModels: [{ make: 'BMW', model: 'X5' }] }),
+  );
+  await popup.reload();
+  await expect(parts.search).toBeEnabled();
+  await expect(parts.form).toBeHidden();
+  await expect(parts.hint).toBeHidden();
+  await tabTo(popup, parts.instead);
+  await popup.keyboard.press('Enter');
+  await expect(parts.form).toBeVisible();
+  await popup.keyboard.press('Tab');
+  await expect(parts.make).toBeFocused();
+  await popup.keyboard.type('Tesla');
+
+  // It comes back with the part open.
+  await popup.close();
+  popup = await extension.open('popup.html');
+  parts = popupParts(popup);
+  await expect(parts.form).toBeVisible();
+  await expect(parts.make).toHaveValue('Tesla');
+
+  // An empty one isn't saved, and says why.
+  await tabTo(popup, parts.make);
+  await popup.keyboard.press('Enter');
+  await expect(parts.status).toHaveText('Not saved.');
+  await expect(parts.model).toHaveAccessibleDescription('Enter a model.');
+  await expect(parts.model).toBeFocused();
+  await expect(parts.saved).toHaveCount(0);
+
+  // Cancelling clears it.
+  await tabTo(popup, parts.button('Cancel'));
+  await popup.keyboard.press('Enter');
+  await expect(parts.form).toBeHidden();
+  await expect(parts.instead).toBeFocused();
+  await popup.keyboard.press('Enter');
+  await expect(parts.make).toHaveValue('');
+  await expect(parts.model).toHaveValue('');
+
+  // So does saving, and the saved model is opened.
+  await popup.keyboard.press('Tab');
+  await type(popup, 'Tesla', 'Model 3');
+  await expect(parts.status).toHaveText('Added Tesla Model 3.');
+  await expect(parts.button('Tesla Model 3')).toBeFocused();
+  await expect(parts.button('Tesla Model 3')).toHaveAttribute('aria-expanded', 'true');
+  await expect(parts.form).toBeHidden();
+  await popup.close();
+  popup = await extension.open('popup.html');
+  parts = popupParts(popup);
+  await popup.getByRole('banner').getByRole('button', { name: 'Setup' }).click();
+  await expect(parts.button('Tesla Model 3')).toBeVisible();
+  await expect(parts.form).toBeHidden();
+});
+
 test('takes no more than 10 models, and says so', async ({ extension }) => {
-  const settings = await extension.open('settings.html');
-  const { form, make, list, button } = parts(settings);
-  await expect(button('Add model')).toBeEnabled();
-  await settings.evaluate(() =>
+  const popup = await extension.open('popup.html');
+  const { form, instead, make, search, saved, button } = popupParts(popup);
+  await expect(form).toBeVisible();
+  await popup.evaluate(() =>
     chrome.storage.local.set({
       models: Array.from({ length: 9 }, (_, n) => ({
         id: `seeded-${n}`,
@@ -179,54 +265,58 @@ test('takes no more than 10 models, and says so', async ({ extension }) => {
       })),
     }),
   );
-  await expect(list.getByRole('listitem')).toHaveCount(9);
+  await expect(saved).toHaveCount(9);
 
-  await tabTo(settings, make);
-  await type(settings, 'Audi', 'A4');
-  await expect(list.getByRole('listitem')).toHaveCount(10);
-  await expect(settings.getByText('No more can be added until you remove one.')).toBeVisible();
+  await tabTo(popup, make);
+  await type(popup, 'Audi', 'A4');
+  await expect(saved).toHaveCount(10);
+  await expect(popup.getByText('No more can be added until you remove one.')).toBeVisible();
   await expect(form).toBeHidden();
-  await expect(button('Edit Audi A4')).toBeFocused();
+  await expect(instead).toBeDisabled();
+  await expect(search).toBeDisabled();
+  await expect(button('Audi A4')).toBeFocused();
 
-  await settings.keyboard.press('Tab');
-  await expect(button('Remove Audi A4')).toBeFocused();
-  await settings.keyboard.press('Enter');
-  await settings.keyboard.press('Shift+Tab');
-  await settings.keyboard.press('Enter');
-  await expect(list.getByRole('listitem')).toHaveCount(9);
+  // One goes, as when it's removed elsewhere, and there's room again.
+  await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'remove-model', id: 'seeded-8' }));
+  await expect(saved).toHaveCount(9);
   await expect(form).toBeVisible();
-  await expect(button('Edit BMW M8')).toBeFocused();
+  await expect(instead).toBeEnabled();
+  await expect(button('Audi A4')).toBeFocused();
 });
 
 test('keeps what was typed when saving fails', async ({ extension }) => {
-  const settings = await extension.open('settings.html');
-  const { form, make, model, list, status, button } = parts(settings);
-  await expect(button('Add model')).toBeEnabled();
-  await tabTo(settings, make);
-  await type(settings, 'BMW', 'X5');
-  await expect(list.getByRole('listitem')).toHaveCount(1);
+  let popup = await extension.open('popup.html');
+  let parts = popupParts(popup);
+  await expect(parts.form).toBeVisible();
+  await tabTo(popup, parts.make);
+  await type(popup, 'BMW', 'X5');
+  await expect(parts.saved).toHaveText(['BMW X5']);
 
   // No room is left in storage, so the worker's write fails as it would for the user.
-  await settings.evaluate(() =>
+  await popup.evaluate(() =>
     chrome.storage.local.set({ filler: 'x'.repeat(chrome.storage.local.QUOTA_BYTES - 200) }),
   );
   const long = 'A very long name of a model '.repeat(10).trim();
 
-  await type(settings, 'Audi', long);
-  await expect(status).toHaveText("Couldn't save. Nothing was changed.");
-  await expect(make).toHaveValue('Audi');
-  await expect(model).toHaveValue(long);
-  await expect(model).toBeFocused();
-  await expect(list.getByRole('listitem')).toHaveText([/BMW X5/]);
+  await tabTo(popup, parts.make);
+  await type(popup, 'Audi', long);
+  await expect(parts.status).toHaveText("Couldn't save. Nothing was changed.");
+  await expect(parts.make).toHaveValue('Audi');
+  await expect(parts.model).toHaveValue(long);
+  await expect(parts.model).toBeFocused();
+  await expect(parts.saved).toHaveText(['BMW X5']);
 
-  await tabTo(settings, button('Edit BMW X5'));
-  await settings.keyboard.press('Enter');
-  await settings.keyboard.press('Tab');
-  await retype(settings, long);
-  await settings.keyboard.press('Enter');
-  await expect(status).toHaveText("Couldn't save. Nothing was changed.");
-  await expect(form).toHaveAccessibleName('Edit BMW X5');
-  await expect(model).toHaveValue(long);
-  await expect(model).toBeFocused();
-  await expect(list.getByRole('listitem')).toHaveText([/BMW X5/]);
+  // Closed and opened again, it's still there to try once more.
+  await popup.close();
+  popup = await extension.open('popup.html');
+  parts = popupParts(popup);
+  await expect(parts.form).toBeVisible();
+  await expect(parts.make).toHaveValue('Audi');
+  await expect(parts.model).toHaveValue(long);
+  await tabTo(popup, parts.model);
+  await popup.keyboard.press('Enter');
+  await expect(parts.status).toHaveText("Couldn't save. Nothing was changed.");
+  await expect(parts.model).toHaveValue(long);
+  await expect(parts.model).toBeFocused();
+  await expect(parts.saved).toHaveText(['BMW X5']);
 });

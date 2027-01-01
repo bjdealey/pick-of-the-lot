@@ -20,8 +20,19 @@ test('keeps new mileage numbers after a reload @smoke', async ({ extension }) =>
   await popup.keyboard.press('Tab');
   await popup.keyboard.press('Tab');
   await expect(popup.getByRole('searchbox')).toBeFocused();
-  await popup.keyboard.press('Tab');
-  await expect(normal).toBeFocused();
+  // Nothing has been seen, so on the way are the link to Sytner's search and the open fields for a typed model.
+  for (const next of [
+    popup.getByRole('link', { name: 'Search on Sytner' }),
+    popup.getByRole('button', { name: 'Type a model instead' }),
+    popup.getByRole('textbox', { name: 'Make' }),
+    popup.getByRole('textbox', { name: 'Model' }),
+    popup.getByRole('button', { name: 'Add model' }),
+    popup.getByRole('button', { name: 'Cancel' }),
+    normal,
+  ]) {
+    await popup.keyboard.press('Tab');
+    await expect(next).toBeFocused();
+  }
   await popup.keyboard.press('ControlOrMeta+a');
   await popup.keyboard.type('8000');
   await popup.keyboard.press('Tab');

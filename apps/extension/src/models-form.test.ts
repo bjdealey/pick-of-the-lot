@@ -73,6 +73,9 @@ const submit = () => byId<HTMLButtonElement>('model-save');
 const cancelEditing = () => byId<HTMLButtonElement>('model-cancel');
 const status = () => byId('models-status').textContent;
 const heading = () => byId('model-form-heading').textContent;
+const typeInstead = () => byId<HTMLButtonElement>('type-model');
+const noneSeen = () => byId('none-seen');
+const drafts = () => parsePopupView(kept).setup.drafts;
 
 /** The button in the list with this name, as a screen reader gives it. */
 function button(name: string): HTMLButtonElement {
@@ -125,17 +128,25 @@ const failed = "Couldn't save. Nothing was changed.";
 const sent = () => sendMessage.mock.calls.map(([message]) => message);
 
 test('has an empty form and no list when nothing is saved', async () => {
-  await setUp(document);
+  await openSetup();
   expect(make().value).toBe('');
   expect(model().value).toBe('');
-  expect(names()).toEqual([]);
+  expect(saved()).toEqual([]);
   expect(byId('no-models').hidden).toBe(false);
   expect(byId('models-full').hidden).toBe(true);
   expect(form().hidden).toBe(false);
-  expect(heading()).toBe('Add a model');
+  expect(typeInstead().textContent.trim()).toBe('Type a model instead');
+  expect(typeInstead().getAttribute('aria-expanded')).toBe('true');
   expect(submit().textContent).toBe('Add model');
   expect(submit().disabled).toBe(false);
-  expect(cancelEditing().hidden).toBe(true);
+  expect(noneSeen().hidden).toBe(false);
+  expect(noneSeen().textContent.replace(/\s+/g, ' ').trim()).toBe(
+    'Open a search on Sytner to see its models here. Search on Sytner',
+  );
+  const link = noneSeen().querySelector('a')!;
+  expect(link.href).toBe('https://www.sytner.co.uk/search');
+  expect(link.target).toBe('_blank');
+  expect(link.rel).toBe('noopener noreferrer');
   expect(status()).toBe('');
 });
 
@@ -150,14 +161,17 @@ test('lists the saved models, each with buttons that name it', async () => {
 
 test('takes no model until the saved ones are read', async () => {
   get.mockReturnValue(new Promise(() => {}));
-  void setUp(document);
+  void openSetup();
+  expect(make().disabled).toBe(true);
+  expect(model().disabled).toBe(true);
   expect(submit().disabled).toBe(true);
+  expect(typeInstead().disabled).toBe(true);
   add('BMW', 'X5');
   expect(sendMessage).not.toHaveBeenCalled();
 });
 
-test('adds a model through the worker, and is then ready for the next', async () => {
-  await setUp(document);
+test('adds a model through the worker, opens it, and is then ready for the next', async () => {
+  await openSetup();
   add('  Land Rover ', ' Defender ');
   await says('Added Land Rover Defender.');
   expect(sent()).toEqual([
@@ -171,14 +185,20 @@ test('adds a model through the worker, and is then ready for the next', async ()
       },
     },
   ]);
-  expect(names()).toEqual(['Land Rover Defender']);
+  expect(saved()).toEqual(['Land Rover Defender']);
+  expect(opened()).toEqual(['Land Rover Defender']);
   expect(make().value).toBe('');
   expect(model().value).toBe('');
-  expect(document.activeElement).toBe(make());
+  expect(drafts()).toEqual({});
+  expect(document.activeElement).toBe(savedButton('Land Rover Defender'));
+  // Nothing has been seen, so the fields stay open.
+  expect(form().hidden).toBe(false);
 
   add('BMW', 'X5');
   await says('Added BMW X5.');
-  expect(names()).toEqual(['Land Rover Defender', 'BMW X5']);
+  expect(saved()).toEqual(['Land Rover Defender', 'BMW X5']);
+  expect(opened()).toEqual(['BMW X5']);
+  expect(new Set(addedIds()).size).toBe(2);
 });
 
 test.each([
@@ -188,7 +208,7 @@ test.each([
 ])(
   'does not save make %j with model %j, and the field says why',
   async (typedMake, typedModel, makeWhy, modelWhy) => {
-    await setUp(document);
+    await openSetup();
     add(typedMake, typedModel);
     expect(status()).toBe('Not saved.');
     expect(byId('make-why').textContent).toBe(makeWhy);
@@ -245,12 +265,14 @@ const failures = [
 
 test.each(failures)('keeps what was typed when the worker %s', async (_, fail) => {
   fail();
-  await setUp(document);
+  await openSetup();
   add('BMW', 'X5');
   await says(failed);
   expect(make().value).toBe('BMW');
   expect(model().value).toBe('X5');
-  expect(names()).toEqual([]);
+  expect(saved()).toEqual([]);
+  expect(form().hidden).toBe(false);
+  expect(drafts()).toEqual({ make: 'BMW', model: 'X5' });
 
   // The same model again, so that it can't be added twice.
   submit().click();
@@ -520,9 +542,112 @@ test('offers 8 at most, the newest, and none that is saved already', async () =>
 
 test('takes a make and model that no card had', async () => {
   stored = { seenModels: seen };
-  await setUp(document);
+  await openSetup();
+  typeInstead().click();
   add('Tesla', 'Model 3');
   await says('Added Tesla Model 3.');
+  expect(saved()).toEqual(['Tesla Model 3']);
+  expect(opened()).toEqual(['Tesla Model 3']);
+  expect(document.activeElement).toBe(savedButton('Tesla Model 3'));
+  // The part was opened for this one, and closes with it saved.
+  expect(form().hidden).toBe(true);
+});
+
+test('opens the typed fields by their button alone, when models have been seen', async () => {
+  stored = { seenModels: seen };
+  await openSetup();
+  expect(form().hidden).toBe(true);
+  expect(typeInstead().getAttribute('aria-expanded')).toBe('false');
+  expect(typeInstead().getAttribute('aria-controls')).toBe('model-form');
+  expect(noneSeen().hidden).toBe(true);
+
+  typeInstead().click();
+  expect(form().hidden).toBe(false);
+  expect(typeInstead().getAttribute('aria-expanded')).toBe('true');
+  typeInstead().click();
+  expect(form().hidden).toBe(true);
+});
+
+test('brings half-typed text back with the part open', async () => {
+  stored = { seenModels: seen };
+  await openSetup();
+  typeInstead().click();
+  type(make(), 'Tes');
+  expect(drafts()).toEqual({ make: 'Tes' });
+
+  await openSetup();
+  expect(form().hidden).toBe(false);
+  expect(make().value).toBe('Tes');
+  expect(model().value).toBe('');
+
+  // A field that is emptied again keeps nothing.
+  type(make(), '');
+  expect(drafts()).toEqual({});
+  await openSetup();
+  expect(form().hidden).toBe(true);
+});
+
+test.each([
+  ['nothing seen, and stays open', [], false],
+  ['models seen, and closes', [{ make: 'BMW', model: 'X5' }], true],
+])('clears what was typed when it is cancelled, with %s', async (_, seenModels, closes) => {
+  stored = { seenModels };
+  await openSetup();
+  if (closes) typeInstead().click();
+  add('Tesla', '');
+  type(model(), 'Mo');
+  cancelEditing().click();
+  expect(make().value).toBe('');
+  expect(model().value).toBe('');
+  expect(byId('model-why').textContent).toBe('');
+  expect(model().getAttribute('aria-invalid')).toBe('false');
+  expect(status()).toBe('');
+  expect(drafts()).toEqual({});
+  expect(form().hidden).toBe(closes);
+  expect(document.activeElement).toBe(typeInstead());
+  expect(sendMessage).not.toHaveBeenCalled();
+});
+
+test('does not close the typed fields when a model is seen while they are open', async () => {
+  await openSetup();
+  stored = { seenModels: seen };
+  changed({ seenModels: {} }, 'local');
+  await vi.waitFor(() => expect(offered()).toHaveLength(3));
+  expect(form().hidden).toBe(false);
+  expect(noneSeen().hidden).toBe(true);
+});
+
+test('keeps what is typed in the fields while a model is being saved', async () => {
+  let answer: (answered: unknown) => void = () => {};
+  sendMessage.mockImplementation(() => new Promise((done) => (answer = done)));
+  await openSetup();
+  add('BMW', 'X5');
+  type(model(), 'X3');
+  // A second press does nothing while the first is being saved.
+  submit().click();
+  answer({ ok: true, value: null });
+  await vi.waitFor(() => expect(status()).toBe('Added BMW X5.'));
+  expect(sendMessage).toHaveBeenCalledTimes(1);
+  expect(make().value).toBe('');
+  expect(model().value).toBe('X3');
+  expect(drafts()).toEqual({ model: 'X3' });
+  expect(form().hidden).toBe(false);
+});
+
+test('has no fields for an eleventh model, and keeps what was typed for later', async () => {
+  kept = { setup: { drafts: { make: 'Tesla' } } };
+  stored = { models: ten };
+  await openSetup();
+  expect(form().hidden).toBe(true);
+  expect(typeInstead().disabled).toBe(true);
+  expect(typeInstead().getAttribute('aria-expanded')).toBe('false');
+  expect(noneSeen().hidden).toBe(true);
+
+  stored = { models: ten.slice(1) };
+  changed({ models: {} }, 'local');
+  await vi.waitFor(() => expect(form().hidden).toBe(false));
+  expect(typeInstead().disabled).toBe(false);
+  expect(make().value).toBe('Tesla');
 });
 
 test('follows changes in storage, keeping what is typed and where the focus is', async () => {
@@ -553,7 +678,7 @@ test('keeps what is typed when the model being edited goes elsewhere', async () 
 });
 
 test('no longer says what it did once something is typed', async () => {
-  await setUp(document);
+  await openSetup();
   add('BMW', 'X5');
   await says('Added BMW X5.');
   type(make(), 'A');
@@ -569,11 +694,13 @@ test('shows a name from storage as text', async () => {
 
 test('says so when the saved models can not be read, and takes no change', async () => {
   get.mockRejectedValue(new Error('broken'));
-  await setUp(document);
-  expect(status()).toBe("Your models couldn't be read. Reload this page to try again.");
+  await openSetup();
+  expect(status()).toBe("Your models couldn't be read. Close this and open it again.");
   expect(make().disabled).toBe(true);
   expect(model().disabled).toBe(true);
   expect(submit().disabled).toBe(true);
+  expect(typeInstead().disabled).toBe(true);
+  expect(form().hidden).toBe(true);
   expect(byId('no-models').hidden).toBe(true);
 });
 
