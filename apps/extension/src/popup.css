@@ -290,6 +290,18 @@ main {
   font-weight: 700;
 }
 
+/* Zoomed, there's no room for columns, so the facts of a row stack. Under 300 they don't, as above. */
+@media (min-width: 300px) and (max-width: 700px) {
+  #cars article {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .notes {
+    grid-column: auto;
+    flex-direction: column;
+  }
+}
+
 /* ----- Tones ----- */
 
 /* The fill and ink of each, for words that have a mark of their own before them. */

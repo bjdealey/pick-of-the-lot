@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import type { Tone } from '@pick-of-the-lot/shared';
 import { colours, font, labelStyles, scoreLabel, shapes, toneColours, toneLabel } from './looks.ts';
 
 const tones: Tone[] = ['good', 'caution', 'bad', 'neutral'];
 const markOf = (label: Element) => label.querySelector('svg');
+const popupCss = readFileSync(join(import.meta.dirname, 'popup.css'), 'utf8');
 
 test('has the light colours of "How it looks"', () => {
   expect(colours).toEqual({
@@ -80,4 +83,22 @@ test.each(tones)('styles a %s label with its fill and ink', (tone) => {
 
 test('has styles that name nothing to load, and no look for dark', () => {
   expect(labelStyles).not.toMatch(/url\(|@import|@font-face|\bInter\b|prefers-color-scheme/);
+});
+
+test('has the light tone colours in popup.css that it has for the labels', () => {
+  // The light ones are in the one `:root` that no media query is around, so it isn't indented.
+  const light = [...popupCss.matchAll(/^:root \{([^}]*)\}/gm)].map((found) => found[1]).join('');
+  const set = (name: string) =>
+    [...light.matchAll(new RegExp(`--${name}:\\s*([^;]+);`, 'g'))].map((found) => found[1]);
+  for (const tone of tones) {
+    const { fill, ink } = toneColours[tone];
+    expect(set(`${tone}-fill`)).toEqual([fill]);
+    expect(set(`${tone}-ink`)).toEqual([ink]);
+    // And they are what the popup gives a label of the tone.
+    expect(popupCss).toMatch(
+      new RegExp(
+        `\\[data-tone='${tone}'\\] \\{\\s*background: var\\(--${tone}-fill\\);\\s*color: var\\(--${tone}-ink\\);\\s*\\}`,
+      ),
+    );
+  }
 });

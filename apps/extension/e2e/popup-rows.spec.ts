@@ -190,3 +190,226 @@ test('keeps the focus on a car as the list changes, and its title opens its page
   await expect(tab).toHaveURL(carPage);
   await expect(page).toHaveURL(/popup\.html$/);
 });
+
+/** Where each fact of a row is, from the row's top left corner, in whole pixels. */
+const places = (page: Page) =>
+  rows(page)
+    .getByRole('article')
+    .evaluateAll((articles) =>
+      articles.map((article) => {
+        const row = article.getBoundingClientRect();
+        const at = (selector: string) => {
+          const found = article.querySelector(selector)!.getBoundingClientRect();
+          return { left: Math.round(found.left - row.left), top: Math.round(found.top - row.top) };
+        };
+        return {
+          score: at('.score'),
+          name: at('h3'),
+          under: at('.under'),
+          price: at('.price'),
+          priceVerdict: at('.price-verdict'),
+          mileage: at('.mileage'),
+          mileageVerdict: at('.mileage-verdict'),
+          mustHaves: at('.must-haves'),
+        };
+      }),
+    );
+
+/** Cars with different verdicts, and names and facts of different lengths. */
+const unlikeCars = () => [
+  ...cars(),
+  car(10, {
+    variant: 'xDrive40i M Sport Pro Edition 5dr Auto with a very long name that takes lines',
+    mileage: null,
+    price: 123_456,
+    dealer: 'Sytner High Wycombe',
+    reserved: true,
+  }),
+];
+
+/** What is first in each column of the wide layout, from the left. */
+const columns = ['score', 'name', 'price', 'mileage', 'mustHaves'] as const;
+
+test('lines the same kind of fact up in every row, with each verdict in words', async ({
+  extension,
+}) => {
+  const page = await openShortlist(extension);
+  await page.setViewportSize({ width: 760, height: 560 });
+  await saveCars(extension, unlikeCars());
+  await expect(titles(page)).toHaveCount(5);
+
+  // Nothing is opened: the words are on the row as it comes.
+  const verdicts = [
+    ['.score', /^(Score \d+ out of 100|No score)$/],
+    ['.price-verdict', /^(Good price|Fair price|Pricey for spec|Not compared)$/],
+    ['.mileage-verdict', /^(Normal miles|High miles|Heavy miles|Not judged)$/],
+    ['.must-haves', /^Must-haves: (Listed|Options not read|Missing: Tow bar)$/],
+  ] as const;
+  for (const article of await rows(page).getByRole('article').all()) {
+    for (const [selector, words] of verdicts) {
+      await expect(article.locator(selector)).toBeVisible();
+      await expect(article.locator(selector)).toHaveText(words);
+    }
+  }
+
+  const [first, ...others] = await places(page);
+  for (const row of others) {
+    // The year and dealer are under the name, which can take more lines in one row than in another.
+    expect({ ...row, under: row.under.left }).toEqual({ ...first, under: first!.under.left });
+  }
+  // What else holds of a car starts under its name, in each row that has something.
+  const long = rows(page).getByRole('article', { name: /very long name/ });
+  for (const article of [rowOf(page, 2), long]) {
+    const notes = (await article.locator('.notes').boundingBox())!;
+    const name = (await article.getByRole('heading', { level: 3 }).boundingBox())!;
+    expect(notes.x).toBe(name.x);
+  }
+  // Side by side, each in its column.
+  const lefts = columns.map((fact) => first![fact].left);
+  expect(lefts).toEqual([...lefts].sort((a, b) => a - b));
+  expect(new Set(lefts).size).toBe(columns.length);
+  expect(new Set(columns.map((fact) => first![fact].top)).size).toBe(1);
+});
+
+/** The facts of a row, in the order in which they stack. */
+const stacked = [
+  'score',
+  'name',
+  'under',
+  'price',
+  'priceVerdict',
+  'mileage',
+  'mileageVerdict',
+  'mustHaves',
+] as const;
+
+test('stacks the facts of a row from 300 to 700 wide, and not outside that', async ({
+  extension,
+}) => {
+  const page = await openShortlist(extension);
+  await saveCars(extension, unlikeCars());
+  await expect(titles(page)).toHaveCount(5);
+
+  for (const width of [700, 500, 380, 300]) {
+    await page.setViewportSize({ width, height: 560 });
+    for (const row of await places(page)) {
+      expect(new Set(stacked.map((fact) => row[fact].left)), `at ${width}`).toEqual(new Set([0]));
+      const tops = stacked.map((fact) => row[fact].top);
+      expect(tops, `at ${width}`).toEqual([...tops].sort((a, b) => a - b));
+      expect(new Set(tops).size, `at ${width}`).toBe(stacked.length);
+    }
+    // What else holds of a car stacks under the rest.
+    const noted = rowOf(page, 2);
+    const row = (await noted.boundingBox())!;
+    let above = (await noted.locator('.must-haves').boundingBox())!;
+    for (const words of ['Ex-demonstrator', 'Reserved', 'Not seen for 8 days, may be sold']) {
+      const note = (await noted.getByText(words, { exact: true }).boundingBox())!;
+      expect(note.x, `${words} at ${width}`).toBe(row.x);
+      expect(note.y, `${words} at ${width}`).toBeGreaterThanOrEqual(above.y + above.height);
+      above = note;
+    }
+  }
+
+  // A popup that is just opening can be under 300 for a moment.
+  for (const width of [701, 299]) {
+    await page.setViewportSize({ width, height: 560 });
+    for (const row of await places(page)) {
+      expect(new Set(columns.map((fact) => row[fact].top)).size, `at ${width}`).toBe(1);
+      expect(new Set(columns.map((fact) => row[fact].left)).size, `at ${width}`).toBe(
+        columns.length,
+      );
+    }
+  }
+});
+
+test('scrolls nothing sideways from 380 wide, also with long names without a space', async ({
+  extension,
+}) => {
+  const word = (letter: string) => letter.repeat(80);
+  const names = { make: word('M'), model: word('W') };
+  await save(extension, {
+    models: [{ id: 'long', ...names, mustHaves: [{ name: word('T'), wordings: [word('T')] }] }],
+  });
+  const page = await extension.open('popup.html');
+  await saveCars(extension, [
+    car(1, {
+      ...names,
+      variant: word('V'),
+      dealer: word('D'),
+      reserved: true,
+      exDemo: true,
+      lastSeenAt: Date.now() - 8 * day - 1_000,
+      options: fullList(),
+      readAt: Date.now(),
+    }),
+  ]);
+  await expect(titles(page)).toHaveText([`${names.make} ${names.model} ${word('V')}`]);
+  await expect(rows(page).getByText(`Missing: ${word('T')}`)).toBeVisible();
+
+  for (const width of [380, 500, 700, 701, 760, 1200]) {
+    await page.setViewportSize({ width, height: 560 });
+    const sideways = await page.evaluate(() => {
+      const beyond = (element: Element) => element.scrollWidth - element.clientWidth;
+      const right = [...document.querySelectorAll('body *:not([hidden] *)')].map(
+        (element) => element.getBoundingClientRect().right,
+      );
+      // Above 700 the page itself is 760 wide whatever the window is, and hides what is over: it never scrolls.
+      return {
+        body: beyond(document.body),
+        main: beyond(document.querySelector('main')!),
+        pastTheEdge: Math.max(0, Math.round(Math.max(...right) - innerWidth)),
+      };
+    });
+    expect(sideways, `at ${width}`).toEqual({ body: 0, main: 0, pastTheEdge: 0 });
+  }
+});
+
+test('shows the first row within 1 second of opening with 1,000 stored cars', async ({
+  extension,
+}) => {
+  const many = Array.from({ length: 1_000 }, (_, n) =>
+    car(n + 1, {
+      price: 30_000 + n * 20,
+      mileage: 5_000 + (n % 40) * 1_000,
+      // Read, with a list of the length that a car page gives.
+      options: fullList(...Array.from({ length: 45 }, (_, line) => `Extra number ${line}`)),
+      readAt: Date.now(),
+    }),
+  );
+  await save(extension, {
+    models: [
+      {
+        id: 'x5',
+        make: 'BMW',
+        model: 'X5',
+        mustHaves: ['Tow bar', 'Heated seats', 'Panoramic roof'].map((name) => ({
+          name,
+          wordings: [name],
+        })),
+      },
+    ],
+  });
+  await saveCars(extension, many);
+  // Timed in the popup, from the start of opening it to the frame after the first row is there.
+  await extension.context.addInitScript(() => {
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector('#cars > li')) return;
+      observer.disconnect();
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          (globalThis as { firstRowAfter?: number }).firstRowAfter = performance.now();
+        }),
+      );
+    }).observe(document, { childList: true, subtree: true });
+  });
+
+  const page = await extension.open('popup.html');
+  const after = await page.waitForFunction(
+    () => (globalThis as { firstRowAfter?: number }).firstRowAfter,
+  );
+  const milliseconds = (await after.jsonValue())!;
+  console.log(`The first of 1,000 rows was there after ${Math.round(milliseconds)} ms`);
+  expect(milliseconds).toBeLessThan(1_000);
+  // All of them are listed, and not only the first.
+  await expect(page.locator('#cars > li')).toHaveCount(1_000);
+});
