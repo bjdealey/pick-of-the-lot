@@ -17,7 +17,7 @@ import {
   type Verdicts,
 } from '@pick-of-the-lot/shared';
 import { giveTone } from './looks.ts';
-import { carLink, find, maker, nameOf, send } from './page.ts';
+import { bringIntoSight, carLink, find, maker, nameOf, send } from './page.ts';
 import { setUp as setUpCompare } from './popup-compare.ts';
 import type { OpenedScreens } from './popup-screens.ts';
 import { mostTicked, orders } from './popup-view.ts';
@@ -430,6 +430,7 @@ export async function setUp(page: Document, popup: OpenedScreens): Promise<void>
     busy = false;
     if (!saved) {
       removal.textContent = "Couldn't save. Nothing was changed.";
+      bringIntoSight(removal);
       return;
     }
     // Shown at once. Storage is read again when it says that it has changed.

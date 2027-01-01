@@ -30,6 +30,8 @@ const day = 24 * 60 * 60 * 1000;
 
 beforeEach(async () => {
   vi.resetAllMocks();
+  // jsdom lays nothing out, so it has no way to scroll to anything.
+  Element.prototype.scrollIntoView = () => {};
   // The reset takes the real one away too.
   const real =
     await vi.importActual<typeof import('@pick-of-the-lot/shared')>('@pick-of-the-lot/shared');

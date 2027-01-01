@@ -6,7 +6,7 @@ import {
   type MustHave,
   type SavedModel,
 } from '@pick-of-the-lot/shared';
-import { find, maker, say, send } from './page.ts';
+import { bringIntoSight, find, maker, say, send } from './page.ts';
 import type { Drafts } from './popup-view.ts';
 import { isWording, readModels } from './stored.ts';
 
@@ -206,6 +206,7 @@ export function mustHavesPart(
       left.changes -= 1;
       if (left.changes === 0) waiting.delete(key);
       render();
+      if (!outcome && shown?.id === id) bringIntoSight(status.parentElement!);
     });
     return done;
   }

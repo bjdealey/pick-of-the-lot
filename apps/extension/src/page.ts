@@ -30,6 +30,11 @@ export function say(field: HTMLInputElement | HTMLTextAreaElement, why: string):
   find(field.ownerDocument, `#${field.id}-why`).textContent = why;
 }
 
+/** Brings what was said into sight where it isn't held there, as when the popup is zoomed. */
+export function bringIntoSight(said: Element): void {
+  if (getComputedStyle(said).position !== 'sticky') said.scrollIntoView({ block: 'nearest' });
+}
+
 /** Makes what a list on this page is built of. Text is put in as text, never as HTML. */
 export function maker(page: Document) {
   function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = '') {

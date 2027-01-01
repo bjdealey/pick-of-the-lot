@@ -170,6 +170,13 @@ input[type='checkbox'] {
   accent-color: var(--action);
 }
 
+/* In dark, a box filled with the action colour stands out less than 3:1 from an open row. */
+@media (prefers-color-scheme: dark) {
+  input[type='checkbox'] {
+    accent-color: var(--link);
+  }
+}
+
 /* ----- Focus ----- */
 
 :focus-visible {
@@ -761,6 +768,16 @@ body:has(#shortlist[hidden]) #compare-bar {
 
 .why:empty {
   display: none;
+}
+
+/* ----- What is said of a removal, zoomed ----- */
+
+/* With little height, what stays at the bottom would be over what has the focus, so it takes its own place. */
+@media (max-height: 400px) {
+  #removal:not(:empty),
+  .must-haves-said:has(p:not(:empty)) {
+    position: static;
+  }
 }
 
 /* ----- The open model's must-haves, each with its Wordings button and what that opens ----- */
