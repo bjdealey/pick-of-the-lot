@@ -24,7 +24,14 @@ const block = {
   },
 };
 
-const readNote: CarPageNote = { kind: 'read', options: 1, missing: [], notListed: [] };
+// The note doesn't say the verdicts yet.
+const verdicts: Extract<CarPageNote, { kind: 'read' }>['verdicts'] = {
+  score: { shown: 90, tone: 'good' },
+  price: { words: 'Not compared', tone: 'neutral' },
+  mileage: { words: 'Not judged', tone: 'neutral' },
+  mustHaves: { words: 'None set', tone: 'neutral' },
+};
+const readNote: CarPageNote = { kind: 'read', options: 1, missing: [], notListed: [], verdicts };
 const sendMessage = vi.fn<(message: unknown) => Promise<unknown>>();
 const answers = (note: CarPageNote) => sendMessage.mockResolvedValue({ ok: true, value: note });
 
@@ -83,7 +90,7 @@ describe('carIdOf', () => {
 
 describe('noteText', () => {
   const read = (options: number, missing: string[] = [], notListed: string[] = []) =>
-    noteText({ kind: 'read', options, missing, notListed });
+    noteText({ kind: 'read', options, missing, notListed, verdicts });
 
   test('says how many options were read and what is missing', () => {
     expect(read(110, ['panoramic roof'])).toBe('110 options read. Missing: panoramic roof.');
@@ -191,7 +198,7 @@ describe('noteCarPage', () => {
   });
 
   test('puts a name from storage in as text, never as HTML', async () => {
-    answers({ kind: 'read', options: 2, missing: ['<img src=x>'], notListed: [] });
+    answers({ kind: 'read', options: 2, missing: ['<img src=x>'], notListed: [], verdicts });
     await note();
     expect(noteRoot().querySelector('img')).toBeNull();
     expect(words()).toBe('2 options read. Missing: <img src=x>.');

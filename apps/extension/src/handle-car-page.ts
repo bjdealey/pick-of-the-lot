@@ -1,10 +1,10 @@
 import {
-  defaultSettings,
   differentLines,
   isCarId,
   judge,
   matchModel,
   optionLimits,
+  verdictsFor,
   type CarId,
   type CarPageNote,
   type CarPageResult,
@@ -13,7 +13,7 @@ import {
 } from '@pick-of-the-lot/shared';
 import { checkCard } from './handle-cars.ts';
 import type { Handlers } from './router.ts';
-import { fieldsOf, isDay, saveCarPage } from './stored.ts';
+import { fieldsOf, isDay, readSettings, saveCarPage } from './stored.ts';
 
 const isOptionLine = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= optionLimits.length;
@@ -56,7 +56,7 @@ function checkResult(sent: unknown, id: CarId): CarPageResult | null {
 /** Saves what the page said, and works out what the note on it should say. */
 async function takeCarPage(id: CarId, result: CarPageResult): Promise<CarPageNote> {
   const now = Date.now();
-  const { models, car } = await saveCarPage(id, result, now);
+  const { models, car, cars } = await saveCarPage(id, result, now);
   if (models.length === 0) return { kind: 'none' };
   if (result.kind === 'other-page') return { kind: 'reload' };
   if (result.kind === 'unreadable') return { kind: 'unreadable' };
@@ -64,8 +64,9 @@ async function takeCarPage(id: CarId, result: CarPageResult): Promise<CarPageNot
   if (!car || !model) return { kind: 'none' };
   if (result.kind === 'gone') return { kind: 'gone' };
 
-  // The other cars and the mileage numbers don't change which must-haves a car lists.
-  const { mustHaves } = judge(car, model, [], defaultSettings, now);
+  // As the shortlist judges it: against all the stored cars, by the saved mileage numbers.
+  const judgement = judge(car, model, Object.values(cars), await readSettings(), now);
+  const { mustHaves } = judgement;
   const named = (state: MustHaveState) =>
     mustHaves.filter((mustHave) => mustHave.state === state).map(({ name }) => name);
   return {
@@ -73,6 +74,7 @@ async function takeCarPage(id: CarId, result: CarPageResult): Promise<CarPageNot
     options: car.options?.length ?? 0,
     missing: named('missing'),
     notListed: named('not-listed'),
+    verdicts: verdictsFor(judgement),
   };
 }
 
