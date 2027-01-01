@@ -42,6 +42,9 @@ export function carIdOf(path: string): CarId | null {
   return isCarId(id) ? id : null;
 }
 
+/** What the note says when the worker couldn't save what the page said. */
+const couldNotSave = "Couldn't save what this page says. Try again.";
+
 /** What the note says, or null when there is to be none. */
 export function noteText(note: CarPageNote): string | null {
   switch (note.kind) {
@@ -125,10 +128,9 @@ export async function noteCarPage(page: Document, path: string): Promise<void> {
     // The extension was updated while this page was open, so it stops without an error.
     return;
   }
-  // When the worker can't save, the shortlist says so.
-  if (turn !== noted || !answer?.ok) return;
-  const words = noteText(answer.value);
-  if (words) showNote(page, words, answer.value.kind === 'reload');
+  if (turn !== noted || !answer) return;
+  const words = answer.ok ? noteText(answer.value) : couldNotSave;
+  if (words) showNote(page, words, answer.ok && answer.value.kind === 'reload');
 }
 
 /** Notes the page that was loaded, and each car page that a move within the site then reaches. */

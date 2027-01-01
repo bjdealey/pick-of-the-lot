@@ -131,3 +131,37 @@ test('says when a car has gone, and when its details could not be read', async (
     "This car's details couldn't be read. Sytner may have changed the page.",
   );
 });
+
+test("says when what a car page says couldn't be saved, here and on the shortlist", async ({
+  extension,
+  page,
+  sample,
+}) => {
+  await follow(extension, 'BMW', 'X5');
+  await sample(car, 'car');
+  await page.goto(car);
+  await expect(noteIn(page).getByRole('status')).toHaveText('16 options read.');
+
+  // From here the worker can't write the cars, until it is started again.
+  await extension.context.serviceWorkers()[0]!.evaluate(() => {
+    const local = chrome.storage.local;
+    const set = local.set.bind(local);
+    local.set = async (items: object) => {
+      if ('cars' in items) throw new Error('No room left.');
+      await set(items);
+    };
+  });
+  await sample(car, 'car-gone');
+  await page.reload();
+  await expect(noteIn(page).getByRole('status')).toHaveText(
+    "Couldn't save what this page says. Try again.",
+  );
+  const shortlist = await extension.open('shortlist.html');
+  const trouble = shortlist.getByText(/^Couldn't save new cars since /);
+  await expect(trouble).toBeVisible();
+
+  await extension.restart();
+  await page.reload();
+  await expect(noteIn(page).getByRole('status')).toHaveText('This car is no longer for sale.');
+  await expect(trouble).toBeHidden();
+});
