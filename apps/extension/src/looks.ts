@@ -1,7 +1,8 @@
 import { labelText, type Tone } from '@pick-of-the-lot/shared';
 
 // The look of what is added to Sytner's pages, from "How it looks" in the spec. Those pages are always light, so
-// there are only the light colours here. popup.css styles the popup. Nothing here is loaded from an address.
+// there are only the light colours here. popup.css styles the popup, which takes only the marks of the tones from
+// here. Nothing here is loaded from an address.
 
 export const colours = {
   header: '#001a33',
@@ -74,13 +75,18 @@ function markOf(page: Document, drawn: string): SVGSVGElement {
   return mark;
 }
 
+/** Gives the element the look of this tone, and puts these in it after the tone's mark. Text is put in as text. */
+export function giveTone(element: HTMLElement, tone: Tone, ...content: (Node | string)[]): void {
+  element.dataset.tone = tone;
+  const drawn = marks[tone];
+  if (drawn) element.append(markOf(element.ownerDocument, drawn));
+  element.append(...content);
+}
+
 /** A list item with these words in the look of this tone, its mark before them. */
 export function toneLabel(page: Document, words: string, tone: Tone): HTMLLIElement {
   const label = page.createElement('li');
-  label.dataset.tone = tone;
-  const drawn = marks[tone];
-  if (drawn) label.append(markOf(page, drawn));
-  label.append(words);
+  giveTone(label, tone, words);
   return label;
 }
 

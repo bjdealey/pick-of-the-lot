@@ -242,6 +242,104 @@ main {
   padding: calc(4 * var(--step));
 }
 
+#status {
+  margin: 0;
+  font-weight: 700;
+}
+
+#cars {
+  margin: calc(2 * var(--step)) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+#cars > li {
+  border-top: 1px solid var(--line);
+}
+
+/* A car's row: the score, the name, the price, the mileage and the must-haves, each in its column. */
+#cars article {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 3fr) repeat(3, minmax(0, 2fr));
+  align-items: start;
+  justify-items: start;
+  gap: var(--step) calc(2 * var(--step));
+  padding: calc(3 * var(--step)) 0;
+}
+
+#cars p {
+  margin: 0;
+}
+
+/* Over its verdict. */
+.price,
+.mileage {
+  font-weight: 700;
+}
+
+.under {
+  color: var(--muted);
+}
+
+/* What else holds of the car, under its name and facts. */
+.notes {
+  display: flex;
+  grid-column: 2 / -1;
+  flex-wrap: wrap;
+  gap: var(--step) calc(4 * var(--step));
+  font-weight: 700;
+}
+
+/* ----- Tones ----- */
+
+/* The fill and ink of each, for words that have a mark of their own before them. */
+[data-tone] {
+  /* Keeps what is only for a screen reader inside, so that it scrolls with its row. */
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--step);
+  padding: var(--step) calc(2 * var(--step));
+  border-radius: var(--round);
+  font-weight: 700;
+}
+
+[data-tone] svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+[data-tone='good'] {
+  background: var(--good-fill);
+  color: var(--good-ink);
+}
+
+[data-tone='caution'] {
+  background: var(--caution-fill);
+  color: var(--caution-ink);
+}
+
+[data-tone='bad'] {
+  background: var(--bad-fill);
+  color: var(--bad-ink);
+}
+
+[data-tone='neutral'] {
+  background: var(--neutral-fill);
+  color: var(--neutral-ink);
+}
+
+/* For a screen reader alone. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* ----- The comparison ----- */
 
 #compare {
