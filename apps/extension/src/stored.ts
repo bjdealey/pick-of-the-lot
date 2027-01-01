@@ -105,10 +105,26 @@ export async function readModels(): Promise<{ models: SavedModel[]; seen: SeenMo
   return { models: parseModels(models), seen: parseSeenModels(seenModels) };
 }
 
-/** What the shortlist is made from. */
+/** Since when there has been trouble that the shortlist tells of: each null when there is none. */
+function parseTrouble(stored: unknown) {
+  const { cardsSince, carPagesSince, savingSince } = fieldsOf(stored);
+  const reading = [cardsSince, carPagesSince].filter(isFiniteNumber);
+  return {
+    unreadableSince: reading.length > 0 ? Math.min(...reading) : null,
+    savingSince: timeOrNull(savingSince),
+  };
+}
+
+/** What the shortlist is made from, and the troubles that it tells of. */
 export async function readShortlist() {
-  const { models, cars, settings } = await chrome.storage.local.get(['models', 'cars', 'settings']);
-  return { models: parseModels(models), cars: parseCars(cars), settings: parseSettings(settings) };
+  const keys = ['models', 'cars', 'settings', 'readTrouble'];
+  const { models, cars, settings, readTrouble } = await chrome.storage.local.get(keys);
+  return {
+    models: parseModels(models),
+    cars: parseCars(cars),
+    settings: parseSettings(settings),
+    trouble: parseTrouble(readTrouble),
+  };
 }
 
 /** The model to store: over what was stored for it and for each of its must-haves. */

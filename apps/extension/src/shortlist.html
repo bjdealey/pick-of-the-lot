@@ -68,11 +68,27 @@
         <button type="button" id="open-settings">Settings</button>
       </header>
       <p id="status" role="status"></p>
+      <!-- What couldn't be read or saved, and since when. -->
+      <div role="status">
+        <p class="note" id="unreadable" hidden></p>
+        <p class="note" id="unsaved" hidden></p>
+      </div>
       <p>
         <label for="model">Model</label>
         <select id="model">
           <option value="">All models</option>
         </select>
+      </p>
+      <div id="no-models" hidden>
+        <p>Add a model to start</p>
+        <p><button type="button" id="add-model">Add a model</button></p>
+      </div>
+      <p id="no-cars" hidden>
+        No cars to show. To find some,
+        <a href="https://www.sytner.co.uk/search" target="_blank" rel="noopener noreferrer"
+          >open Sytner's search</a
+        >
+        and look through the results for your models: their cars are listed here.
       </p>
       <ol id="cars" aria-label="Cars, best first"></ol>
       <button
