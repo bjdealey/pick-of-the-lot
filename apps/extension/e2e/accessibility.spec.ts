@@ -525,6 +525,152 @@ const stripLooks = (strips: Locator) =>
     }),
   );
 
+// The note, and the line that says that cards couldn't be checked.
+
+/** How far two colours that the browser gives stand apart, as WCAG 2.2 counts it (1 to 21). */
+function contrast(one: string, other: string): number {
+  const lightness = (colour: string) => {
+    const [red, green, blue] = colour
+      .match(/\d+/g)!
+      .slice(0, 3)
+      .map((part) => {
+        const share = Number(part) / 255;
+        return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+      });
+    return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
+  };
+  const [dark, light] = [lightness(one), lightness(other)].sort((a, b) => a - b);
+  return (light! + 0.05) / (dark! + 0.05);
+}
+
+/** The panel of a note and its buttons, as the browser draws them. */
+const noteLooks = (host: Locator) =>
+  host.evaluate((element) => {
+    const lookOf = (part: Element) => {
+      const style = getComputedStyle(part);
+      return {
+        ink: style.color,
+        fill: style.backgroundColor,
+        line: [style.borderTopStyle, style.borderTopWidth],
+        lineColour: style.borderTopColor,
+        corner: style.borderTopLeftRadius,
+        font: [style.fontFamily, style.fontSize, style.fontWeight],
+      };
+    };
+    const panel = element.shadowRoot!.querySelector('section')!;
+    const box = panel.getBoundingClientRect();
+    return {
+      panel: lookOf(panel),
+      /** How far it is from the left and from the bottom of the window. */
+      corner: [box.left, document.documentElement.clientHeight - box.bottom],
+      buttons: [...element.shadowRoot!.querySelectorAll('button')].map((button) => ({
+        words: button.textContent,
+        height: button.getBoundingClientRect().height,
+        ...lookOf(button),
+      })),
+    };
+  });
+
+const white = 'rgb(255, 255, 255)';
+const ink = 'rgb(0, 13, 25)';
+const action = 'rgb(0, 107, 153)';
+const thin = ['solid', '1px'];
+const typeOf = (weight: string) => ['Arial, sans-serif', '14px', weight];
+
+/** The panel, and a button that isn't the main one, as "How it looks" in the spec has them for light. */
+const panelLook = {
+  ink,
+  fill: white,
+  line: thin,
+  lineColour: 'rgb(191, 204, 217)',
+  corner: '4px',
+  font: typeOf('400'),
+};
+const buttonLook = {
+  ...panelLook,
+  lineColour: 'rgb(107, 123, 140)',
+  font: typeOf('700'),
+};
+const mainLook = { ...buttonLook, ink: white, fill: action, lineColour: action };
+
+/** A note looks like this, and its buttons are high enough, with lines that stand out from the panel. */
+async function looksRight(host: Locator, buttons: [string, typeof buttonLook][]): Promise<void> {
+  const found = await noteLooks(host);
+  expect(found.panel).toEqual(panelLook);
+  expect(found.corner).toEqual([16, 16]);
+  expect(found.buttons.map(({ words }) => words)).toEqual(buttons.map(([words]) => words));
+  for (const [at, { words, height, ...look }] of found.buttons.entries()) {
+    expect(look, words).toEqual(buttons[at]![1]);
+    expect(height, words).toBeGreaterThanOrEqual(32);
+    expect(contrast(look.lineColour, found.panel.fill), words).toBeGreaterThanOrEqual(3);
+  }
+}
+
+/** Tab takes the focus to this button, which has a ring of 2 pixels, 2 pixels away. */
+async function ringsAt(page: Page, button: Locator): Promise<void> {
+  await page.keyboard.press('Tab');
+  await expect(button).toBeFocused();
+  await expect(button).toHaveCSS('outline', `2px solid ${action}`);
+  await expect(button).toHaveCSS('outline-offset', '2px');
+}
+
+test('gives the note and the line about unchecked cards the look of "How it looks"', async ({
+  extension,
+  page,
+  sample,
+}) => {
+  const settings = await extension.open('settings.html');
+  await store(settings, { models: [modelOf(short)] });
+  await settings.close();
+  await sample(carPage, 'car');
+  await sample(search, 'search');
+  await page.goto(carPage);
+  const note = page.locator('pick-of-the-lot-note');
+  await expect(note.getByRole('status')).toContainText('options read.');
+
+  // A move within the site to another car brings up the note with both of its buttons.
+  await page.evaluate(
+    (to) => {
+      history.pushState(null, '', to);
+      document.querySelector('h1')!.textContent = 'Another car';
+    },
+    new URL(`vehicle-details/${idOf(5)}`, address).href,
+  );
+  const words = "Reload this page to read this car's options";
+  await expect(note.getByRole('status')).toHaveText(words);
+  await page.bringToFront();
+  await ringsAt(page, note.getByRole('button', { name: 'Reload' }));
+  await ringsAt(page, note.getByRole('button', { name: 'Close the Pick of the Lot note' }));
+
+  // Sytner's pages are always light, so the note is too.
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await looksRight(note, [
+      ['Reload', mainLook],
+      ['Close', buttonLook],
+    ]);
+    await readable(note, [words, 'Reload', 'Close']);
+  }
+
+  // From here no message gets an answer: this answers first, with nothing.
+  await extension.context.serviceWorkers()[0]!.evaluate(() => {
+    chrome.runtime.onMessage.addListener((_message, _sender, sendResponse) => {
+      sendResponse(undefined);
+    });
+  });
+  await page.goto(search);
+  const trouble = page.locator('pick-of-the-lot-trouble');
+  const couldNot = "Pick of the Lot couldn't check these cars. Reload the page to try again.";
+  await expect(trouble.getByRole('status')).toHaveText(couldNot);
+  await page.bringToFront();
+  await ringsAt(page, trouble.getByRole('button', { name: 'Close the Pick of the Lot note' }));
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await looksRight(trouble, [['Close', buttonLook]]);
+    await readable(trouble, [couldNot, 'Close']);
+  }
+});
+
 // No meaning by colour alone.
 
 /** What is coloured apart from the page, and says nothing. A field or a button says what it is by its name. */

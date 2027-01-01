@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { CarPageNote } from '@pick-of-the-lot/shared';
 import { carIdOf, followCarPages, noteCarPage, noteText } from './car-note.ts';
+import { colours, font, shapes } from './looks.ts';
 
 const id = '0a1b2c3d-1111-4222-8333-000000000001';
 
@@ -351,6 +352,51 @@ describe('noteCarPage', () => {
     await asked;
     await vi.runAllTimersAsync();
     expect(hosts()).toHaveLength(0);
+  });
+});
+
+// What the browser makes of these styles is measured in the accessibility flow.
+describe('the look of the note', () => {
+  const styles = () => noteRoot().querySelector('style')!.textContent;
+
+  test('has no colour but the light ones of looks.ts, in light and in dark', async () => {
+    await note();
+    const { page, ink, line, control, action, link } = colours;
+    expect(new Set(styles().match(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\([^)]*\)/gi))).toEqual(
+      new Set([page, ink, line, control, action, link]),
+    );
+    expect(styles()).not.toContain('prefers-color-scheme');
+  });
+
+  test('has the type of looks.ts, and names nothing to load', async () => {
+    await note();
+    expect(styles()).toContain(`font: 400 14px/1.4 ${font};`);
+    expect(styles()).not.toMatch(/url\(|@import|@font-face|system-ui|\bInter\b/);
+  });
+
+  test('is a panel with a thin line and the corners of looks.ts, in the bottom left', async () => {
+    await note();
+    expect(styles()).toContain('position: fixed; bottom: 16px; left: 16px;');
+    expect(styles()).toContain(`border: ${shapes.line} solid ${colours.line};`);
+    expect(styles()).toContain(`border-radius: ${shapes.corner};`);
+  });
+
+  test('has buttons 32 pixels high, with a line around them and a focus ring', async () => {
+    await note();
+    expect(styles()).toContain('min-height: 32px;');
+    expect(styles()).toContain(`border: ${shapes.line} solid ${colours.control};`);
+    expect(styles()).toContain(`outline: 2px solid ${colours.link}; outline-offset: 2px;`);
+  });
+
+  test('fills the Reload button, which is the main one, and not Close', async () => {
+    answers({ kind: 'reload' });
+    await note();
+    const [reload, close] = noteRoot().querySelectorAll('button');
+    expect(reload!.className).toBe('primary');
+    expect(close!.className).toBe('');
+    expect(styles()).toContain(
+      `button.primary { border-color: ${colours.action}; background: ${colours.action}; color: ${colours.page}; }`,
+    );
   });
 });
 
