@@ -6,7 +6,7 @@ import {
   type Label,
   type SeenCar,
 } from '@pick-of-the-lot/shared';
-import { cardSelector, readCard } from './cards.ts';
+import { readCard } from './cards.ts';
 
 // The labels on Sytner's cards. The page is another party's, so all that's added to a card is one element, after
 // what the card has. It isn't positioned, so it covers nothing, and its shadow root keeps the styles of each apart.
@@ -28,8 +28,29 @@ const styles = `
   }
 `;
 
+/** The element that holds a card's labels. */
+export const labelsTag = 'pick-of-the-lot-labels';
+
+/** What is remembered of the cards of one page load. */
+export interface PageLoad {
+  /** What each card said when it was last read, and the labels that the worker gave for it. */
+  cards: WeakMap<Element, { facts: string; labels: Label[] }>;
+  /** Some card could be read. */
+  readable: boolean;
+  /** Messages can't be sent any more. */
+  lost: boolean;
+}
+
+export const newPageLoad = (): PageLoad => ({ cards: new WeakMap(), readable: false, lost: false });
+
+/** Takes the labels off a card, or off all the cards in a page. */
+export function removeLabels(from: ParentNode): void {
+  for (const host of from.querySelectorAll(labelsTag)) host.remove();
+}
+
+/** Puts these labels on a card that has none. */
 function showLabels(card: Element, labels: Label[]): void {
-  if (labels.length === 0) return;
+  if (labels.length === 0 || card.querySelector(labelsTag)) return;
   const page = card.ownerDocument;
   const style = page.createElement('style');
   style.textContent = styles;
@@ -41,7 +62,7 @@ function showLabels(card: Element, labels: Label[]): void {
     list.append(item);
   }
   // A name of its own, which the page's styles for its elements don't match.
-  const host = page.createElement('pick-of-the-lot-labels');
+  const host = page.createElement(labelsTag);
   host.attachShadow({ mode: 'open' }).append(style, list);
   card.append(host);
 }
@@ -50,6 +71,7 @@ function showLabels(card: Element, labels: Label[]): void {
 async function labelsFor(
   cars: SeenCar[],
   unreadable: number,
+  load: PageLoad,
 ): Promise<Record<CarId, Label[]> | null> {
   try {
     const answer: Answer<{ labels: Record<CarId, Label[]> }> | undefined =
@@ -58,23 +80,42 @@ async function labelsFor(
     return answer?.ok ? answer.value.labels : null;
   } catch {
     // The extension was updated while this page was open, so it stops without an error.
+    load.lost = true;
     return null;
   }
 }
 
-/** Sends what the page's cards say to the worker, and puts the labels that it answers with on those cards. */
-export async function labelCards(page: ParentNode): Promise<void> {
-  const read: { card: Element; car: SeenCar }[] = [];
+/**
+ * Reads these cards, sends the worker what those that are new or changed say, and puts the labels that it answers
+ * with on them.
+ */
+export async function labelCards(
+  cards: Iterable<Element>,
+  load: PageLoad = newPageLoad(),
+): Promise<void> {
+  const read: { card: Element; car: SeenCar; known: { facts: string; labels: Label[] } }[] = [];
   let unreadable = 0;
-  let hasNew = false;
-  for (const card of page.querySelectorAll(cardSelector)) {
+  for (const card of cards) {
     const car = readCard(card);
+    const facts = JSON.stringify(car);
+    const before = load.cards.get(card);
+    if (before?.facts === facts) {
+      // It says what it did, though the site may have taken its labels away.
+      showLabels(card, before.labels);
+      continue;
+    }
+    // Any labels it has are for what it said before: the site reuses cards.
+    removeLabels(card);
+    const known = { facts, labels: [] };
+    load.cards.set(card, known);
     if (car === 'unreadable') unreadable += 1;
-    else if (car === 'new') hasNew = true;
-    else read.push({ card, car });
+    else {
+      load.readable = true;
+      if (car !== 'new') read.push({ card, car, known });
+    }
   }
   // A page of cards of which none can be read is still told of, for the shortlist's message. A new car's card was read.
-  if (read.length === 0 && (unreadable === 0 || hasNew)) return;
+  if (read.length === 0 && (unreadable === 0 || load.readable)) return;
 
   let start = 0;
   do {
@@ -82,9 +123,16 @@ export async function labelCards(page: ParentNode): Promise<void> {
     const labels = await labelsFor(
       batch.map(({ car }) => car),
       start === 0 ? unreadable : 0,
+      load,
     );
     if (!labels) return;
-    for (const { card, car } of batch) showLabels(card, labels[car.id] ?? []);
+    for (const { card, car, known } of batch) {
+      known.labels = labels[car.id] ?? [];
+      // The card may show another car by now.
+      const same =
+        load.cards.get(card) === known && card.getAttribute('data-vehicle-id') === car.id;
+      if (same) showLabels(card, known.labels);
+    }
     start += mostCards;
   } while (start < read.length);
 }
