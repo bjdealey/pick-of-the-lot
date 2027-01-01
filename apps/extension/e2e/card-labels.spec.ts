@@ -1,4 +1,5 @@
 import { expect, test, type Extension } from './factory/extension.ts';
+import { follow, mustHavesOf, savedModels } from './setup.ts';
 import { address } from './site.ts';
 
 type Page = Awaited<ReturnType<Extension['open']>>;
@@ -9,27 +10,6 @@ const idOf = (digit: number) => '11111111-1111-4111-8111-111111111111'.replaceAl
 const first = new URL(`vehicle-details/${idOf(1)}`, address).href;
 
 const labelsIn = (card: Locator) => card.getByRole('list', { name: 'Pick of the Lot' });
-
-/** Adds the model in Settings, and gives it a must-have. */
-async function follow(extension: Extension, make: string, model: string): Promise<void> {
-  const settings = await extension.open('settings.html');
-  const form = settings.getByRole('form', { name: 'Add a model' });
-  await form.getByRole('combobox', { name: 'Make' }).fill(make);
-  await form.getByRole('combobox', { name: 'Model' }).fill(model);
-  await form.getByRole('button', { name: 'Add model' }).click();
-  await expect(settings.getByRole('list', { name: 'Models' })).toContainText(`${make} ${model}`);
-  // Settings can't set must-haves yet, so this sends what it will send.
-  const answer = await settings.evaluate(async () => {
-    const { models } = await chrome.storage.local.get<{ models: object[] }>('models');
-    const mustHaves = [{ name: 'Tow bar', wordings: ['Tow bar', 'towbar'] }];
-    return chrome.runtime.sendMessage({
-      type: 'save-model',
-      model: { ...models![0], mustHaves },
-    });
-  });
-  expect(answer).toEqual({ ok: true, value: null });
-  await settings.close();
-}
 
 /** How far each label's text stands out from its fill, as WCAG 2.2 counts it: 1 to 21. */
 const contrasts = (labels: Locator) =>
@@ -63,7 +43,10 @@ test('labels the cards of a saved model in a search @smoke', async ({
   page,
   sample,
 }) => {
-  await follow(extension, 'BMW', 'X5');
+  const popup = await follow(extension, 'BMW', 'X5', ['Tow bar']);
+  await expect(savedModels(popup)).toHaveText(['BMW X5']);
+  await expect(mustHavesOf(popup, 'BMW X5')).toHaveText(['Tow bar']);
+  await popup.close();
   await sample(search, 'search');
   await sample(first, 'plain');
   await page.goto(search);
