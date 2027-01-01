@@ -603,8 +603,30 @@ main {
 }
 
 #own-full,
-#usual-status {
+#usual-status,
+#must-have-removed {
   font-weight: 700;
+}
+
+.must-haves-said {
+  align-self: stretch;
+}
+
+/* In sight however far from it the button was that it answers, as on the shortlist. */
+.must-haves-said:has(p:not(:empty)) {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  padding: calc(2 * var(--step)) 0;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.removal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(2 * var(--step));
 }
 
 #own-name:disabled {
@@ -650,11 +672,11 @@ main {
   align-self: stretch;
 }
 
+/* The name takes the room, and its two buttons stay side by side at the end. What one opens is under them all. */
 .must-haves > li {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  justify-content: space-between;
   gap: calc(2 * var(--step));
   padding: var(--step) 0;
   border-top: 1px solid var(--line);
@@ -662,7 +684,7 @@ main {
 
 .must-haves form {
   display: flex;
-  flex-basis: 100%;
+  grid-column: 1 / -1;
   flex-direction: column;
   align-items: flex-start;
   gap: calc(2 * var(--step));

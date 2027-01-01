@@ -98,6 +98,7 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
     drafts,
     inTurn,
     byId: (id) => models.find((saved) => saved.id === id),
+    saved: () => models,
     alone,
     busy: () => busy,
     tell: (words) => (status.textContent = words),
@@ -184,7 +185,9 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
     typeButton.setAttribute('aria-expanded', String(!form.hidden));
     make.disabled = model.disabled = saveButton.disabled = false;
     if (key) (buttonOf(key) ?? search).focus();
-    else if (inPanel) (focused?.closest('[hidden]') ? search : focused)?.focus();
+    // Unless the open model has moved it on from what went.
+    else if (inPanel && (page.activeElement === page.body || page.activeElement === focused))
+      (focused?.closest('[hidden]') ? search : focused)?.focus();
   }
 
   /** Reads what is stored, and shows it. False: it can't be read, and the popup says so. */

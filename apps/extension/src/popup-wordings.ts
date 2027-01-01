@@ -10,7 +10,7 @@ import type { MustHavesSaving } from './popup-must-haves.ts';
 import { isWording, readModels } from './stored.ts';
 
 // The open model's must-haves in the popup's Setup. Each has a Wordings button, which opens its name and its
-// wordings to be changed. popup.html has the place for the list.
+// wordings to be changed, and a Remove button. popup.html has the place for the list.
 
 /** The most wordings besides the name, which is the first one. */
 const mostOthers = modelLimits.wordings - 1;
@@ -48,15 +48,23 @@ async function save(id: string, old: string, typed: MustHave): Promise<Outcome> 
   return sent ? 'saved' : 'failed';
 }
 
-/** `isPressed` says whether a model has a must-have of a name, or is about to. */
+/** What the list needs of the part that adds must-haves and takes them away. */
+export interface MustHaves {
+  /** Whether a model has a must-have of a name, or is about to. */
+  isPressed(saved: SavedModel, name: string): boolean;
+  /** Takes the must-have of this name from the open model. */
+  remove(name: string): void;
+}
+
 export function wordingsPart(
   page: Document,
   models: MustHavesSaving,
-  isPressed: (saved: SavedModel, name: string) => boolean,
+  { isPressed, remove }: MustHaves,
 ) {
   const { drafts } = models;
   const host = find(page, '#open-must-haves');
   const status = find(page, '#usual-status');
+  const ownField = find<HTMLInputElement>(page, '#own-name');
   const { element } = maker(page);
 
   /** The open model. */
@@ -80,11 +88,12 @@ export function wordingsPart(
   /** Shows whether it's open, and what is saved or half typed. */
   function update(row: ReturnType<typeof rowOf>): void {
     if (!shown) return;
-    const { mustHave, button, form, inputs, title } = row;
+    const { mustHave, button, removeButton, form, inputs, title } = row;
     const { name, wordings } = mustHave;
     title.textContent = name;
     button.textContent = `Wordings (${wordings.length})`;
     button.setAttribute('aria-label', `Wordings (${wordings.length}) of ${name}`);
+    removeButton.setAttribute('aria-label', `Remove ${name}`);
     form.setAttribute('aria-label', `Wordings of ${name}`);
     form.hidden = !opened.has(name);
     button.setAttribute('aria-expanded', String(!form.hidden));
@@ -102,6 +111,9 @@ export function wordingsPart(
     const button = element('button');
     button.type = 'button';
     button.setAttribute('aria-controls', id);
+    const removeButton = element('button', 'Remove');
+    removeButton.type = 'button';
+    removeButton.dataset.action = 'remove';
 
     const form = element('form');
     form.id = id;
@@ -155,7 +167,7 @@ export function wordingsPart(
       buttons,
       said,
     );
-    item.append(title, button, form);
+    item.append(title, button, removeButton, form);
 
     const inputs = { name, wordings: others };
     /** Takes away what was said of the fields. */
@@ -165,7 +177,24 @@ export function wordingsPart(
       said.textContent = '';
     }
 
-    const row = { item, title, button, form, inputs, said, forget, mustHave: first, saving: false };
+    const row = {
+      item,
+      title,
+      button,
+      removeButton,
+      form,
+      inputs,
+      said,
+      forget,
+      mustHave: first,
+      saving: false,
+    };
+
+    removeButton.addEventListener('click', (event) => {
+      // The second press of a double click: the next row's button has come under the pointer.
+      if (event.detail > 1) return;
+      remove(row.mustHave.name);
+    });
 
     button.addEventListener('click', () => {
       const { name: of } = row.mustHave;
@@ -296,6 +325,10 @@ export function wordingsPart(
       return;
     }
     const names = new Set(saved.mustHaves.map(({ name }) => name));
+    // The place of the row that has the focus, when it's about to go.
+    const lostAt = [...rows]
+      .filter(([name, row]) => !names.has(name) && row.item.contains(page.activeElement))
+      .map(([, row]) => [...list.children].indexOf(row.item))[0];
     for (const [name, row] of rows) {
       if (names.has(name)) continue;
       row.item.remove();
@@ -320,7 +353,17 @@ export function wordingsPart(
     list.setAttribute('aria-label', `Must-haves of ${saved.make} ${saved.model}`);
     const wanted = saved.mustHaves.length > 0 ? list : none;
     if (host.firstChild !== wanted) host.replaceChildren(wanted);
+    if (lostAt === undefined) return;
+    // To the one that took its place, which is itself under a new name, or the one before, or else the field.
+    const near = saved.mustHaves[Math.min(lostAt, saved.mustHaves.length - 1)];
+    if (near) focusOn(near.name);
+    else ownField.focus();
   }
 
-  return { show };
+  /** Moves the focus to the must-have of this name, if the open model lists it. */
+  function focusOn(name: string): void {
+    rows.get(name)?.button.focus();
+  }
+
+  return { show, focusOn };
 }

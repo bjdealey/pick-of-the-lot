@@ -5,8 +5,8 @@ import { wordingsPart } from './popup-wordings.ts';
 
 // What is in the open model of the popup's Setup: its must-haves, the fields that give it another make and
 // model, and the question before it's removed. popup.html has it, and it's moved into the open model's row. The
-// buttons of the usual must-haves, and the field for any other, are in popup-must-haves.ts. The list of those it
-// has, with their wordings, is in popup-wordings.ts.
+// buttons of the usual must-haves, the field for any other, and Undo are in popup-must-haves.ts. The list of
+// those it has, with their wordings and Remove buttons, is in popup-wordings.ts.
 
 const fields = ['make', 'model'] as const;
 
@@ -45,8 +45,8 @@ export function openModelPart(page: Document, models: ModelsPart) {
   const model = find<HTMLInputElement>(page, '#edit-model');
   const cancelButton = find<HTMLButtonElement>(page, '#edit-cancel');
   const inputs = { make, model };
-  const adding = mustHavesPart(page, models);
-  const wordings = wordingsPart(page, models, adding.isPressed);
+  const adding = mustHavesPart(page, models, (name) => wordings.focusOn(name));
+  const wordings = wordingsPart(page, models, adding);
 
   /** The open model. */
   let shown: SavedModel | undefined;
