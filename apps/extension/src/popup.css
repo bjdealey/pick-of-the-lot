@@ -520,8 +520,49 @@ body:has(#shortlist[hidden]) #compare-bar {
 
 /* ----- The comparison ----- */
 
+/* The heading and Back side by side, and the table under them. */
 #compare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(2 * var(--step));
   padding: calc(4 * var(--step));
+}
+
+/* Its columns are the same width whatever is in them, so that a long name wraps and widens nothing. */
+#comparison {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+#comparison th,
+#comparison td {
+  padding: calc(2 * var(--step)) var(--step);
+  border-top: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* The column of the rows' names, by its empty first cell. */
+#comparison thead td {
+  width: 20%;
+  border-top: 0;
+}
+
+/* Best, on a line of its own under the words, and as wide as itself. */
+#comparison [data-tone] {
+  display: flex;
+  width: fit-content;
+  margin-top: var(--step);
+}
+
+/* Zoomed, the cars need the room that is around the table. */
+@media (min-width: 300px) and (max-width: 700px) {
+  #compare {
+    padding: calc(2 * var(--step));
+  }
 }
 
 /* ----- Setup ----- */

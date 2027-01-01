@@ -1,4 +1,4 @@
-import type { Answer } from '@pick-of-the-lot/shared';
+import type { Answer, Car } from '@pick-of-the-lot/shared';
 
 // What the extension's own pages share.
 
@@ -6,6 +6,22 @@ export function find<Found extends Element>(page: Document, selector: string): F
   const found = page.querySelector<Found>(selector);
   if (!found) throw new Error(`${page.title || 'The page'} has no ${selector}`);
   return found;
+}
+
+/** A car page's address is this and its id, which the reading of storage has checked. */
+const carPages = 'https://www.sytner.co.uk/vehicle-details/';
+
+export const nameOf = ({ make, model, variant }: Car) =>
+  [make, model, variant].filter(Boolean).join(' ');
+
+/** The car's name, which opens its page in a new tab. Put in as text: it comes from Sytner. */
+export function carLink(page: Document, car: Car): HTMLAnchorElement {
+  const link = page.createElement('a');
+  link.textContent = nameOf(car);
+  link.href = `${carPages}${car.id}`;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
 }
 
 /** Puts the reason under its field, whose id it is with `-why`, or takes it away. */

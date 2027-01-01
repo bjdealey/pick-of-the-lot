@@ -193,3 +193,133 @@ test('has tick boxes of 24 by 24 pixels, on hidden cars too', async ({ extension
   await box(popup, 2).check();
   await expect(bar(popup)).toHaveText('1 car ticked');
 });
+
+const compareButton = (popup: Page) => popup.getByRole('button', { name: 'Compare', exact: true });
+const table = (popup: Page) => popup.getByRole('table', { name: 'Compare' });
+const heading = (popup: Page, name: string) => popup.getByRole('heading', { name, exact: true });
+
+/** The cells of the row that this heads. */
+const cellsOf = (popup: Page, name: string) =>
+  table(popup)
+    .getByRole('row')
+    .filter({ has: popup.getByRole('rowheader', { name, exact: true }) })
+    .getByRole('cell');
+
+const carPage = (n: number) => `https://www.sytner.co.uk/vehicle-details/${idOf(n)}`;
+
+/** Where the shortlist is scrolled to, and where the row of a car is then. */
+const placeOf = (popup: Page, n: number) =>
+  popup.evaluate((id) => {
+    const row = document.querySelector(`li[data-id="${id}"]`)!;
+    return {
+      scrolled: Math.round(document.querySelector('main')!.scrollTop),
+      row: Math.round(row.getBoundingClientRect().top),
+    };
+  }, idOf(n));
+
+test('compares the ticked cars side by side, and goes back @smoke', async ({
+  extension,
+  sample,
+}) => {
+  await sample(carPage(3), 'plain');
+  const cars = Array.from({ length: 12 }, (_, i) => car(i + 1));
+  let popup = await openWith(extension, ...cars);
+  await popup.setViewportSize({ width: 760, height: 560 });
+
+  await box(popup, 3).check();
+  await expect(compareButton(popup)).toBeDisabled();
+  await popup.getByRole('button', { name: /^Details of .* Car 7$/ }).click();
+  await box(popup, 7).check();
+  const before = await placeOf(popup, 7);
+  expect(before.scrolled).toBeGreaterThan(0);
+
+  await compareButton(popup).press('Enter');
+  await expect(heading(popup, 'Compare')).toBeFocused();
+  await expect(popup.getByRole('article')).toHaveCount(0);
+  await expect(compareButton(popup)).toBeHidden();
+  await expect(table(popup).getByRole('columnheader')).toHaveText([
+    'BMW X5 ESTATE Car 3',
+    'BMW X5 ESTATE Car 7',
+  ]);
+  await expect(table(popup).getByRole('rowheader').first()).toHaveText('Score');
+  await expect(cellsOf(popup, 'Mileage')).toHaveText(['30,000 miles Best', '70,000 miles']);
+  await expect(cellsOf(popup, 'Price')).toHaveText(['£40,000', '£40,000']);
+
+  await popup.getByRole('button', { name: 'Back', exact: true }).press('Enter');
+  await expect(heading(popup, 'Shortlist')).toBeFocused();
+  expect(await placeOf(popup, 7)).toEqual(before);
+  await expect(bar(popup)).toHaveText('2 cars ticked');
+  await expect(popup.getByRole('button', { name: /^Details of .* Car 7$/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+
+  // It comes back as the popup opens again, and Back returns to the same place even so.
+  await compareButton(popup).click();
+  await popup.close();
+  popup = await extension.open('popup.html');
+  await popup.setViewportSize({ width: 760, height: 560 });
+  await expect(table(popup).getByRole('columnheader')).toHaveCount(2);
+  await popup.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(popup.getByRole('article')).toHaveCount(12);
+  // The rows are new, and those not yet drawn have only a likely height, so the place is near and not exact.
+  await expect
+    .poll(async () => Math.abs((await placeOf(popup, 7)).row - before.row))
+    .toBeLessThan(30);
+
+  // With one car left it goes back by itself.
+  await compareButton(popup).click();
+  // A name opens its car's page. The sample has no car on it, so this comes after the places are checked.
+  const [tab] = await Promise.all([
+    extension.context.waitForEvent('page'),
+    table(popup).getByRole('link', { name: 'BMW X5 ESTATE Car 3' }).click(),
+  ]);
+  await expect(tab).toHaveURL(carPage(3));
+  await tab.close();
+
+  await store(popup, { cars: carsOf(car(3), car(7, { goneAt: Date.now() })) });
+  await expect(heading(popup, 'Shortlist')).toBeFocused();
+  await expect(table(popup)).toBeHidden();
+  await expect(bar(popup)).toHaveText('1 car ticked');
+});
+
+test('fits three cars with long names at 380 pixels wide', async ({ extension }) => {
+  const long = (word: string) => word.repeat(20).slice(0, 80);
+  const names = {
+    make: long('Madeupmake'),
+    model: long('Madeupmodel'),
+    dealer: long('Madeupdealer'),
+  };
+  const mustHave = long('Madeupextra');
+  const popup = await extension.open('popup.html');
+  await popup.getByRole('button', { name: 'Shortlist', exact: true }).click();
+  const cars = [1, 2, 3].map((n) =>
+    car(n, { ...names, variant: long(`Madeupvariant${n}`), reserved: true, exDemo: true }),
+  );
+  await store(popup, {
+    models: [{ id: 'long', ...names, mustHaves: [{ name: mustHave, wordings: [mustHave] }] }],
+    cars: carsOf(...cars),
+  });
+  await popup.setViewportSize({ width: 380, height: 300 });
+  for (const n of [1, 2, 3]) {
+    await popup
+      .getByRole('checkbox')
+      .nth(n - 1)
+      .check();
+  }
+  await compareButton(popup).click();
+
+  await expect(table(popup).getByRole('columnheader')).toHaveCount(3);
+  await expect(cellsOf(popup, mustHave)).toHaveCount(3);
+  // Nothing is wider than what holds it: the page, what scrolls, or any cell.
+  const beyond = await popup.evaluate(() => {
+    const over = (element: Element) => element.scrollWidth - element.clientWidth;
+    const held = [document.documentElement, ...document.querySelectorAll('main, th, td')];
+    return {
+      most: Math.max(...held.map(over)),
+      right: document.querySelector('table')!.getBoundingClientRect().right,
+    };
+  });
+  expect(beyond.most).toBeLessThanOrEqual(0);
+  expect(beyond.right).toBeLessThanOrEqual(380);
+});

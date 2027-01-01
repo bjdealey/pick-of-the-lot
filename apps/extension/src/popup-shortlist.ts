@@ -17,18 +17,16 @@ import {
   type Verdicts,
 } from '@pick-of-the-lot/shared';
 import { giveTone } from './looks.ts';
-import { find, maker, send } from './page.ts';
+import { carLink, find, maker, nameOf, send } from './page.ts';
+import { setUp as setUpCompare } from './popup-compare.ts';
 import { mostTicked, orders, type OpenedPopup } from './popup-view.ts';
 import { readShortlist } from './stored.ts';
 
 // The popup's Shortlist: a row for each car of the saved models, in the chosen order, of all models or of one.
 // Each opens for the full reasons, and to remove its car. The cars that lack a must-have are apart, behind a
 // button with their count, and so are those that the user removed, each with a button to put it back. Up to
-// three of those not removed can be ticked to be compared, and a bar says how many are. It says what to do
-// while there's nothing to show, and since when something went wrong.
-
-/** A car page's address is this and its id, which the reading of storage has checked. */
-const carPages = 'https://www.sytner.co.uk/vehicle-details/';
+// three of those not removed can be ticked to be compared, and a bar says how many are: popup-compare.ts has
+// the comparison. It says what to do while there's nothing to show, and since when something went wrong.
 
 const inFigures = (n: number) => n.toLocaleString('en-GB');
 
@@ -48,8 +46,6 @@ const listNames: Record<Order, string> = {
 
 /** After this many days without being seen, a car may well have been sold. */
 const maySoldAfterDays = 7;
-
-const nameOf = ({ make, model, variant }: Car) => [make, model, variant].filter(Boolean).join(' ');
 
 /** What an open row says of a must-have, by what is known of it. */
 const knownOf: Record<MustHaveState, (name: string) => string> = {
@@ -89,7 +85,9 @@ const controlFor = (action: string) => `[data-action="${action}"]`;
  * Fills the popup's Shortlist in from what is stored, and keeps it so. The order, the model, which rows are open,
  * which cars are ticked and whether the hidden and the removed cars are shown are kept too.
  */
-export async function setUp(page: Document, { view, keep }: OpenedPopup): Promise<void> {
+export async function setUp(page: Document, popup: OpenedPopup): Promise<void> {
+  const { view, keep } = popup;
+  const comparison = setUpCompare(page, popup);
   const heading = find<HTMLElement>(page, '#shortlist-heading');
   const status = find(page, '#status');
   const tryAgain = find<HTMLButtonElement>(page, '#try-again');
@@ -159,11 +157,7 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
   function nameAndDealer(car: Car, id: string) {
     const title = element('h3');
     title.id = id;
-    const link = element('a', nameOf(car));
-    link.href = `${carPages}${car.id}`;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    title.append(link);
+    title.append(carLink(page, car));
 
     const under = part('p', 'under');
     under.append(
@@ -228,6 +222,7 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
     // Left alone when it says the same, so that a screen reader doesn't read it out again.
     if (tickedCount.textContent !== words) tickedCount.textContent = words;
     clearTicks.hidden = count === 0;
+    if (read) comparison.show(ranked.filter(({ car }) => ticked.has(car.id)));
     // The bar takes its room from the list, whose end may have had the focus.
     if (bar.offsetHeight > height) keepInSight();
   }
@@ -406,8 +401,10 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
     showTicks();
     if (focused) focusCar(focused, pressed ? controlFor(pressed) : 'a');
     else if (
-      active?.matches('#show-hidden, #show-removed, #add-first-model, #no-cars a, #clear-ticks') &&
-      active.closest('[hidden]')
+      active?.matches(
+        '#show-hidden, #show-removed, #add-first-model, #no-cars a, #clear-ticks, #compare-button',
+      ) &&
+      active.closest('[hidden], :disabled')
     ) {
       heading.focus();
     }
@@ -509,6 +506,8 @@ export async function setUp(page: Document, { view, keep }: OpenedPopup): Promis
       if (pressed) heading.focus();
     } catch {
       if (mine === latest) {
+        // First, so that the screen that says so is the one in sight.
+        comparison.unreadable();
         status.textContent = "Your cars couldn't be read.";
         tryAgain.hidden = false;
       }
