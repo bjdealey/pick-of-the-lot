@@ -13,7 +13,8 @@ export interface Handler {
 /** Each message type's handler. */
 export type Handlers = Readonly<Record<string, Handler>>;
 
-const site = 'https://www.sytner.co.uk/';
+/** Where the content script runs. */
+export const site = 'https://www.sytner.co.uk/';
 
 function isFrom(source: Source, sender: chrome.runtime.MessageSender): boolean {
   if (sender.id !== chrome.runtime.id) return false;

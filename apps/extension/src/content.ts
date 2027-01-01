@@ -5,4 +5,9 @@ import { followCarPages } from './car-note.ts';
 import { watchCards } from './watch-cards.ts';
 
 followCarPages(document);
-watchCards(document);
+const readCardsAgain = watchCards(document);
+
+// The worker sends this after a change in Settings, or to a car, in any tab.
+chrome.runtime.onMessage.addListener((message: { type?: unknown } | null) => {
+  if (message?.type === 'judgements-changed') readCardsAgain();
+});

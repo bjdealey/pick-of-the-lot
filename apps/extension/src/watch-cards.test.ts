@@ -25,6 +25,7 @@ interface Sent {
   type: string;
   cars: SeenCar[];
   unreadable: number;
+  again?: boolean;
 }
 
 const heavy: Label[] = [{ kind: 'heavy-miles' }];
@@ -61,11 +62,12 @@ const readIds = () =>
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
-/** Starts watching a page with these cards, and waits until they are labelled. */
-async function watch(...html: string[]): Promise<void> {
+/** Starts watching a page with these cards, and waits until they are labelled. Returns what reads them all again. */
+async function watch(...html: string[]): Promise<() => void> {
   listOf().innerHTML = html.join('');
-  watchCards(page);
+  const readAgain = watchCards(page);
   await pass(0);
+  return readAgain;
 }
 
 /** The site reuses the first card for another car: it changes what is there, and keeps the elements. */
@@ -295,4 +297,73 @@ test('goes on watching after the worker could not save', async () => {
   add(card(2));
   await pass(300);
   expect(labelsOf(cardAt(1))).toEqual(['Heavy miles']);
+});
+
+test('sends all its cards again when asked, and shows what the worker then says', async () => {
+  labelled = { [idOf(1)]: heavy, [idOf(2)]: heavy };
+  const readAgain = await watch(card(1), card(2), card(3));
+
+  // A mileage number, a model's must-haves or a car has changed since.
+  labelled = { [idOf(1)]: high, [idOf(3)]: heavy };
+  readAgain();
+  await pass(0);
+
+  expect(sent()).toEqual([
+    [idOf(1), idOf(2), idOf(3)],
+    [idOf(1), idOf(2), idOf(3)],
+  ]);
+  // Marked, so that the worker doesn't take it for a new sighting of them.
+  expect(sendMessage.mock.calls.map(([message]) => message.again)).toEqual([undefined, true]);
+  expect(cards().map(labelsOf)).toEqual([['High miles'], [], ['Heavy miles']]);
+  expect(cards().map((element) => hostsOf(element).length)).toEqual([1, 0, 1]);
+});
+
+test('sends as seen the cards that are new or changed when it is asked to send them again', async () => {
+  labelled = { [idOf(1)]: heavy, [idOf(2)]: heavy, [idOf(3)]: high };
+  const readAgain = await watch(card(1), card(2));
+  sendMessage.mockClear();
+
+  // The site has changed the page, and the changes are still being gathered.
+  cardAt(1).setAttribute('data-vehicle-price', '19000');
+  add(card(3));
+  readAgain();
+  await pass(300);
+
+  expect(
+    sendMessage.mock.calls.map(([{ cars, again }]) => [cars.map(({ id }) => id), again]),
+  ).toEqual([
+    [[idOf(2), idOf(3)], undefined],
+    [[idOf(1)], true],
+  ]);
+  expect(cards().map(labelsOf)).toEqual([['Heavy miles'], ['Heavy miles'], ['High miles']]);
+});
+
+test('drops an answer from before it was asked to send them again', async () => {
+  labelled = { [idOf(1)]: heavy };
+  let reply = () => {};
+  sendMessage.mockImplementationOnce(
+    (message) =>
+      new Promise((done) => {
+        const old = answer(message);
+        reply = () => done(old);
+      }),
+  );
+  const readAgain = await watch(card(1));
+
+  labelled = {};
+  readAgain();
+  await pass(0);
+  reply();
+  await pass(0);
+
+  expect(hostsOf(cardAt(0))).toHaveLength(0);
+});
+
+test('does not tell again of cards when none of the page could be read', async () => {
+  const readAgain = await watch(card(1, { price: 'POA' }));
+  sendMessage.mockClear();
+  readAgain();
+  await pass(0);
+  // A later good read elsewhere may have cleared the trouble, and this one is no newer than that.
+  expect(sendMessage).not.toHaveBeenCalled();
 });

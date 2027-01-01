@@ -8,6 +8,7 @@ import {
 } from '@pick-of-the-lot/shared';
 import type { Handlers } from './router.ts';
 import {
+  addCards,
   fieldsOf,
   isMileage,
   isPrice,
@@ -44,10 +45,18 @@ export function checkCard(sent: unknown): SeenCar | null {
   };
 }
 
-/** Saves what the cards said, and works out the labels of the cars of saved models. A gone car gets none. */
-async function takeCards(cards: SeenCar[], unreadable: number): Promise<Record<CarId, Label[]>> {
+/**
+ * Saves what the cards said, and works out the labels of the cars of saved models. A gone car gets none. Cards that
+ * are sent `again` were not seen anew.
+ */
+async function takeCards(
+  cards: SeenCar[],
+  unreadable: number,
+  again: boolean,
+): Promise<Record<CarId, Label[]>> {
   const now = Date.now();
-  const { ids, models, cars } = await saveCards(cards, unreadable, now);
+  const saving = again ? addCards(cards, now) : saveCards(cards, unreadable, now);
+  const { ids, models, cars } = await saving;
   const seen = ids.flatMap((id) => cars[id] ?? []);
   const labels: Record<CarId, Label[]> = Object.fromEntries(seen.map(({ id }) => [id, []]));
   const here = seen.filter((car) => car.goneAt === null);
@@ -59,14 +68,14 @@ async function takeCards(cards: SeenCar[], unreadable: number): Promise<Record<C
 export const carHandlers: Handlers = {
   'cards-seen': {
     from: 'content',
-    async handle({ cars, unreadable }) {
+    async handle({ cars, unreadable, again = false }) {
       const count =
         typeof unreadable === 'number' && Number.isInteger(unreadable) && unreadable >= 0;
-      if (!Array.isArray(cars) || cars.length > mostCards || !count)
+      if (!Array.isArray(cars) || cars.length > mostCards || !count || typeof again !== 'boolean')
         return { ok: false, error: 'invalid' };
       const cards = cars.map(checkCard);
       if (!cards.every((card) => card !== null)) return { ok: false, error: 'invalid' };
-      return { ok: true, value: { labels: await takeCards(cards, unreadable) } };
+      return { ok: true, value: { labels: await takeCards(cards, unreadable, again) } };
     },
   },
   'set-removed': {

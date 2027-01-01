@@ -22,14 +22,17 @@ function cardsOf({ type, target, addedNodes, removedNodes }: MutationRecord): El
   return around ? [around, ...brought] : brought;
 }
 
-/** Labels the cards that the page has, and then those that appear or change, until messages can't be sent. */
-export function watchCards(page: Document): void {
+/**
+ * Labels the cards that the page has, and then those that appear or change, until messages can't be sent. Returns what
+ * sends all of them again, for when what the labels are worked out from has changed.
+ */
+export function watchCards(page: Document): () => void {
   const load = newPageLoad();
   const touched = new Set<Element>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const read = async (cards: Iterable<Element>) => {
-    await labelCards(cards, load);
+  const read = async (cards: Iterable<Element>, again = false) => {
+    await labelCards(cards, load, again);
     if (!load.lost) return;
     observer.disconnect();
     clearTimeout(timer);
@@ -55,4 +58,7 @@ export function watchCards(page: Document): void {
     attributeFilter: cardAttributes,
   });
   void read(page.querySelectorAll(cardSelector));
+
+  // Each card loses its labels and gets the ones that hold now.
+  return () => void read(page.querySelectorAll(cardSelector), true);
 }
