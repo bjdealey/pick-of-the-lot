@@ -62,10 +62,33 @@ export interface Settings {
 }
 
 export type Label =
+  | { kind: 'score'; score: number } // rounded
   | { kind: 'missing' | 'not-listed'; name: string; more: number }
   | { kind: 'heavy-miles' | 'high-miles' | 'pricey' | 'good-price' | 'unread' | 'looks-good' };
 
+/** What the shortlist is sorted by. */
+export type Order = 'best' | 'price' | 'mileage' | 'newest' | 'last-seen';
+
+export type Tone = 'good' | 'caution' | 'bad' | 'neutral';
+
+export interface Verdict {
+  words: string;
+  tone: Tone;
+}
+
+export interface Verdicts {
+  score: { shown: number; tone: Tone } | null; // rounded. null: it lacks a must-have
+  price: Verdict;
+  mileage: Verdict;
+  mustHaves: Verdict;
+}
+
 export type MustHaveState = 'listed' | 'missing' | 'not-listed' | 'unread';
+
+/** The table that compares two or three cars. */
+export interface Comparison {
+  rows: { name: string; cells: { words: string; best: boolean }[] }[]; // a cell for each car, in the order given
+}
 
 export interface Judgement {
   score: number; // 0 to 100, not rounded
@@ -92,7 +115,7 @@ export interface Judgement {
 /** What the note on a car page says, which the worker answers to `car-page-seen`. */
 export type CarPageNote =
   | { kind: 'none' } // no saved model matches, or the car isn't a used one
-  | { kind: 'read'; options: number; missing: string[]; notListed: string[] }
+  | { kind: 'read'; options: number; missing: string[]; notListed: string[]; verdicts: Verdicts }
   | { kind: 'reload' } // other-page, and there are saved models
   | { kind: 'gone' }
   | { kind: 'unreadable' };

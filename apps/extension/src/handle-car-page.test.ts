@@ -1,5 +1,16 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { judge, type Answer, type SavedModel, type SeenCar } from '@pick-of-the-lot/shared';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  defaultSettings,
+  judge,
+  rankCars,
+  verdictsFor,
+  type Answer,
+  type Car,
+  type CarPageNote,
+  type SavedModel,
+  type SeenCar,
+  type Settings,
+} from '@pick-of-the-lot/shared';
 import { onMessage } from './messages.ts';
 
 // The real one, which a test can make fail as a fault in it would.
@@ -9,7 +20,7 @@ vi.mock('@pick-of-the-lot/shared', async (original) => {
 });
 
 const own = 'chrome-extension://ourid/';
-const page = { id: 'ourid', url: `${own}settings.html` };
+const page = { id: 'ourid', url: `${own}popup.html` };
 const invalid = { ok: false, error: 'invalid' };
 const failed = { ok: false, error: 'storage' };
 
@@ -74,6 +85,9 @@ function send(message: unknown, sender: chrome.runtime.MessageSender = content) 
 
 const seen = (result: unknown, id: unknown = uuid(1)) =>
   send({ type: 'car-page-seen', id, result });
+/** The same page from the same tab, which asks for its note again. */
+const seenAgain = (result: unknown) =>
+  send({ type: 'car-page-seen', id: uuid(1), result, again: true });
 const note = (value: object) => ({ ok: true, value });
 const none = note({ kind: 'none' });
 
@@ -135,10 +149,38 @@ const fromCard = (fields: object = {}) =>
 const byId = <T extends { id: string }>(...cars: T[]) =>
   Object.fromEntries(cars.map((one) => [one.id, one]));
 
+/** The verdicts on the page of `car()`, with no other car stored. */
+const verdicts = (fields: object = {}) => ({
+  score: { shown: 80, tone: 'good' },
+  price: { words: 'Not compared', tone: 'neutral' },
+  mileage: { words: 'Normal miles', tone: 'good' },
+  mustHaves: { words: 'Not listed: Tow bar +1', tone: 'caution' },
+  ...fields,
+});
+
+/** Other X5s like this one, stored with this price: enough to compare a price with. */
+const others = (price: number) =>
+  Array.from({ length: 5 }, (_, at) =>
+    stored({ id: uuid(at + 2), price, priceExcludesVat: false }),
+  );
+
+/** The verdicts in the answer to the page of a car that has its VAT in the price, so that it's compared. */
+async function verdictsWithVat() {
+  const answer = await seen(read({ priceExcludesVat: false }));
+  const { value } = answer as { value: Extract<CarPageNote, { kind: 'read' }> };
+  return value.verdicts;
+}
+
 test('stores what the page of a saved model says, and answers with what to note', async () => {
   store.models = [x5];
   expect(await seen(read())).toEqual(
-    note({ kind: 'read', options: 2, missing: [], notListed: ['Tow bar', 'Panoramic roof'] }),
+    note({
+      kind: 'read',
+      options: 2,
+      missing: [],
+      notListed: ['Tow bar', 'Panoramic roof'],
+      verdicts: verdicts(),
+    }),
   );
   expect(store.cars).toEqual(byId(stored()));
 });
@@ -147,14 +189,29 @@ test('names what a full spec list lacks as missing', async () => {
   store.models = [x5];
   const options = [...lines, 'Heated Seats'];
   expect(await seen(read({ options }))).toEqual(
-    note({ kind: 'read', options: 21, missing: ['Tow bar', 'Panoramic roof'], notListed: [] }),
+    note({
+      kind: 'read',
+      options: 21,
+      missing: ['Tow bar', 'Panoramic roof'],
+      notListed: [],
+      verdicts: verdicts({ score: null, mustHaves: { words: 'Missing: Tow bar +1', tone: 'bad' } }),
+    }),
   );
 });
 
 test('reads a car of a model without must-haves', async () => {
   store.models = [{ ...x5, mustHaves: [] }];
   expect(await seen(read({ options: [] }))).toEqual(
-    note({ kind: 'read', options: 0, missing: [], notListed: [] }),
+    note({
+      kind: 'read',
+      options: 0,
+      missing: [],
+      notListed: [],
+      verdicts: verdicts({
+        score: { shown: 90, tone: 'good' },
+        mustHaves: { words: 'None set', tone: 'neutral' },
+      }),
+    }),
   );
   expect(store.cars).toEqual(byId(stored({ options: [] })));
 });
@@ -193,6 +250,7 @@ test('stores each option line once', async () => {
       options: 2,
       missing: [],
       notListed: ['Heated seats', 'Panoramic roof'],
+      verdicts: verdicts({ mustHaves: { words: 'Not listed: Heated seats +1', tone: 'caution' } }),
     }),
   );
   expect(store.cars).toEqual(byId(stored({ options: ['Alarm', 'Tow bar'] })));
@@ -209,6 +267,44 @@ test('stores a car not seen for 30 days as a new one', async () => {
   store = { models: [x5], cars: byId(old) };
   expect((await seen(read())).ok).toBe(true);
   expect(store.cars).toEqual(byId(stored()));
+});
+
+test('judges the price against the other stored cars', async () => {
+  store.models = [x5];
+  expect((await verdictsWithVat()).price).toEqual({ words: 'Not compared', tone: 'neutral' });
+
+  store.cars = byId(...others(60_000));
+  expect((await verdictsWithVat()).price).toEqual({ words: 'Good price', tone: 'good' });
+
+  store.cars = byId(...others(20_000));
+  expect((await verdictsWithVat()).price).toEqual({ words: 'Pricey for spec', tone: 'bad' });
+});
+
+test('judges the mileage by the saved numbers', async () => {
+  store.models = [x5];
+  expect((await verdictsWithVat()).mileage).toEqual({ words: 'Normal miles', tone: 'good' });
+
+  store.settings = { normalMiles: 1_000, heavyMiles: 2_000 };
+  expect((await verdictsWithVat()).mileage).toEqual({ words: 'Heavy miles', tone: 'bad' });
+});
+
+test('gives the score and verdicts that the shortlist gives for the same car', async () => {
+  const settings: Settings = { normalMiles: 2_000, heavyMiles: 4_000 };
+  // One that is gone isn't compared with, and one of another model is neither judged nor compared with.
+  const unused = [
+    stored({ id: uuid(7), price: 1_000, priceExcludesVat: false, goneAt: now }),
+    stored({ id: uuid(8), model: 'X1', price: 1_000, priceExcludesVat: false }),
+  ];
+  store = { models: [x5], settings, cars: byId(...others(42_000), ...unused) };
+  const given = await verdictsWithVat();
+
+  const all = Object.values(store.cars as Record<string, Car>);
+  const ranked = rankCars(all, [x5], all, settings, now);
+  const same = ranked.find((one) => one.car.id === uuid(1))!;
+  expect(given).toEqual(verdictsFor(same.judgement));
+  expect(given.score?.shown).toBe(Math.round(same.judgement.score));
+  // Both differ from what they'd be alone and with the usual numbers.
+  expect(given).not.toEqual(verdictsFor(judge(same.car, x5, [], defaultSettings, now)));
 });
 
 test('never stores a car of no saved model', async () => {
@@ -371,3 +467,126 @@ test("answers 'failed', not 'storage', when the note cannot be worked out after 
   expect(Object.keys(store.cars as object)).toEqual([uuid(1)]);
   expect(store).not.toHaveProperty('readTrouble');
 });
+
+/** The note on the stored car of `stored()`: its full facts, not what the tab sends. */
+const storedNote = note({
+  kind: 'read',
+  options: 2,
+  missing: [],
+  notListed: ['Tow bar', 'Panoramic roof'],
+  verdicts: verdicts(),
+});
+
+test.each<[string, unknown]>([
+  ['a good read', read({ price: 1_000, options: ['Tow bar'] })],
+  ['gone', { kind: 'gone' }],
+])(
+  'writes nothing for a stored car when %s is sent again, and notes what is stored',
+  async (_, result) => {
+    store = { models: [x5], cars: byId(stored()), readTrouble: { carPagesSince: 5 } };
+    const before = structuredClone(store);
+    vi.setSystemTime(now + 3 * day);
+
+    expect(await seenAgain(result)).toEqual(storedNote);
+    expect(set).not.toHaveBeenCalled();
+    expect(store).toEqual(before);
+  },
+);
+
+test.each<[string, unknown]>([
+  ['a good read', read()],
+  ['gone', { kind: 'gone' }],
+])('notes a stored car that has gone as gone when %s is sent again', async (_, result) => {
+  store = { models: [x5], cars: byId(stored({ goneAt: now - day })) };
+  const before = structuredClone(store);
+
+  expect(await seenAgain(result)).toEqual(note({ kind: 'gone' }));
+  expect(set).not.toHaveBeenCalled();
+  expect(store).toEqual(before);
+});
+
+test('follows the saved must-haves and the other stored cars when a page is sent again', async () => {
+  store = {
+    models: [{ ...x5, mustHaves: [mustHave('Alarm')] }],
+    cars: byId(stored({ priceExcludesVat: false }), ...others(60_000)),
+  };
+  expect(await seenAgain(read())).toMatchObject({
+    value: {
+      notListed: [],
+      verdicts: { price: { words: 'Good price' }, mustHaves: { words: 'Listed' } },
+    },
+  });
+  expect(set).not.toHaveBeenCalled();
+});
+
+test.each<[string, object]>([
+  ['nothing is stored', {}],
+  ['the car was not seen for 30 days', byId(fromCard({ lastSeenAt: now - 30 * day }))],
+])('takes a good read sent again as a first message when %s', async (_, cars) => {
+  store = { models: [x5], cars, readTrouble: { carPagesSince: 5 } };
+
+  expect(await seenAgain(read())).toEqual(storedNote);
+  expect(store.cars).toEqual(byId(stored()));
+  expect(store.readTrouble).toEqual({ carPagesSince: null });
+});
+
+test('never stores a car of no saved model that is sent again', async () => {
+  store.models = [x5];
+  expect(await seenAgain(read({ model: 'X50' }))).toEqual(none);
+  expect(set).not.toHaveBeenCalled();
+});
+
+test('writes nothing for a car that is not stored when gone is sent again', async () => {
+  store.models = [x5];
+  expect(await seenAgain({ kind: 'gone' })).toEqual(none);
+  expect(set).not.toHaveBeenCalled();
+});
+
+describe.each<[string, Record<string, unknown>]>([
+  ['a stored car', byId(fromCard())],
+  ['a car that is not stored', {}],
+])('with %s', (_, cars) => {
+  test.each([
+    ['other-page', { kind: 'reload' }],
+    ['unreadable', { kind: 'unreadable' }],
+    ['not-used', { kind: 'none' }],
+  ])('answers %s sent again as the first time, and writes nothing', async (kind, value) => {
+    store = { models: [x5], cars };
+    const before = structuredClone(store);
+
+    expect(await seenAgain({ kind })).toEqual(note(value));
+    expect(set).not.toHaveBeenCalled();
+    expect(store).toEqual(before);
+    // Nor is the id noted as one that isn't a used car.
+    expect(session).toEqual({});
+  });
+});
+
+test.each<[string, unknown]>([
+  ['a good read', read()],
+  ['gone', { kind: 'gone' }],
+  ['not-used', { kind: 'not-used' }],
+  ['other-page', { kind: 'other-page' }],
+  ['unreadable', { kind: 'unreadable' }],
+])("answers 'none' to %s sent again with no saved models", async (_, result) => {
+  expect(await seenAgain(result)).toEqual(none);
+  expect(set).not.toHaveBeenCalled();
+});
+
+test('takes a message with an again of false as a first one', async () => {
+  store = { models: [x5], cars: byId(fromCard()) };
+  const message = { type: 'car-page-seen', id: uuid(1), result: { kind: 'gone' }, again: false };
+  expect(await send(message)).toEqual(note({ kind: 'gone' }));
+  expect(store.cars).toEqual(byId(fromCard({ goneAt: now, lastSeenAt: now })));
+});
+
+test.each(['yes', 1, 0, null, {}])(
+  "answers 'invalid' to an again of %j, and writes nothing",
+  async (again) => {
+    store.models = [x5];
+    expect(await send({ type: 'car-page-seen', id: uuid(1), result: read(), again })).toEqual(
+      invalid,
+    );
+    expect(set).not.toHaveBeenCalled();
+  },
+);

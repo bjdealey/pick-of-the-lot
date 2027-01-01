@@ -1,0 +1,835 @@
+/* The popup's look, from "How it looks" in the spec. It loads no font or picture. */
+
+/* ----- Colours ----- */
+
+:root {
+  color-scheme: light dark;
+  --header: #001a33;
+  --header-ink: #ffffff;
+  --page: #ffffff;
+  --surface: #f2f5f8;
+  --ink: #000d19;
+  --muted: #4a5a6a;
+  --line: #bfccd9;
+  --control: #6b7b8c;
+  --action: #006b99;
+  --action-ink: #ffffff;
+  --link: #006b99;
+  --good-fill: #e3f5ea;
+  --good-ink: #0b5a2f;
+  --caution-fill: #fff2d6;
+  --caution-ink: #7a4a00;
+  --bad-fill: #fde7e7;
+  --bad-ink: #9c1c1c;
+  --neutral-fill: #e9eef3;
+  --neutral-ink: #33414f;
+
+  /* ----- Shapes: corners, the full rounding of a score or a verdict, and the step of each space ----- */
+
+  --corner: 4px;
+  --round: 999px;
+  --step: 4px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #00101f;
+    --surface: #0a2036;
+    --ink: #f2f6fa;
+    --muted: #b3c2d1;
+    --line: #2f4a63;
+    --control: #7f96ab;
+    --link: #66c7f0;
+    --good-fill: #0f3a24;
+    --good-ink: #a6e8c0;
+    --caution-fill: #43300a;
+    --caution-ink: #ffd98a;
+    --bad-fill: #4a1a1a;
+    --bad-ink: #ffc2c2;
+    --neutral-fill: #1b3249;
+    --neutral-ink: #d5e0ea;
+  }
+}
+
+/* ----- The size ----- */
+
+/* The browser makes the popup as large as this asks, in fixed pixels: a size taken from the window collapses
+   it. What is seen is in body, which keeps to what the browser gives, so that this itself never scrolls. */
+html {
+  width: 760px;
+  height: 560px;
+  overflow: hidden;
+  /* Given less height than this, the popup would else be made wider, for a scrollbar that isn't there. */
+  scrollbar-width: none;
+  background: var(--page);
+}
+
+/* A zoomed popup gets less than it asks for. Under 300 one that is just opening keeps the wide layout. */
+@media (min-width: 300px) and (max-width: 700px) {
+  html {
+    width: 100vw;
+  }
+}
+
+/* In a tab this is centred, and as high as the window. */
+body {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: 760px;
+  margin: 0 auto;
+  background: var(--page);
+  color: var(--ink);
+  font:
+    400 14px/1.5 Inter,
+    Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+/* ----- Type ----- */
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 700;
+}
+
+h1 {
+  font-size: 16px;
+}
+
+h2 {
+  font-size: 18px;
+}
+
+h3 {
+  font-size: 14px;
+}
+
+a {
+  color: var(--link);
+}
+
+/* ----- Buttons ----- */
+
+button {
+  min-height: 32px;
+  padding: var(--step) calc(3 * var(--step));
+  border: 1px solid var(--control);
+  border-radius: var(--corner);
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* The main one in each form or bar, and one that is pressed. */
+button.primary,
+button[aria-pressed='true'] {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--action-ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  button.primary,
+  button[aria-pressed='true'] {
+    border-color: var(--link);
+  }
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* ----- Fields ----- */
+
+input:not([type='checkbox']),
+select,
+textarea {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 32px;
+  padding: var(--step) calc(2 * var(--step));
+  border: 1px solid var(--control);
+  border-radius: var(--corner);
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+}
+
+input[type='checkbox'] {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--action);
+}
+
+/* In dark, a box filled with the action colour stands out less than 3:1 from an open row. */
+@media (prefers-color-scheme: dark) {
+  input[type='checkbox'] {
+    accent-color: var(--link);
+  }
+}
+
+/* ----- Focus ----- */
+
+:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+/* ----- Movement ----- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ----- The header, and the screen under it ----- */
+
+[hidden] {
+  display: none !important;
+}
+
+header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(2 * var(--step));
+  padding: calc(2 * var(--step)) calc(4 * var(--step));
+  border-bottom: 1px solid var(--line);
+  background: var(--header);
+  color: var(--header-ink);
+}
+
+nav {
+  display: flex;
+  gap: calc(2 * var(--step));
+}
+
+header button {
+  background: var(--header);
+  color: var(--header-ink);
+}
+
+/* The screen that is open: filled, and underlined, so that it isn't a matter of colour. */
+header button[aria-current] {
+  border-color: var(--header-ink);
+  background: var(--header-ink);
+  color: var(--header);
+  text-decoration: underline;
+  text-underline-offset: var(--step);
+}
+
+header :focus-visible {
+  outline-color: var(--header-ink);
+}
+
+/* Only this scrolls. The room at its end keeps what gets the focus from behind what was removed or put back. */
+main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scroll-padding-bottom: 80px;
+}
+
+/* ----- The shortlist ----- */
+
+#shortlist {
+  padding: calc(4 * var(--step));
+}
+
+/* The order and the model, side by side while there's room. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(2 * var(--step)) calc(4 * var(--step));
+  margin: calc(2 * var(--step)) 0;
+}
+
+.choices p {
+  display: flex;
+  align-items: center;
+  gap: calc(2 * var(--step));
+  max-width: 100%;
+  margin: 0;
+}
+
+/* A long name of a model is cut off in its box rather than widening the popup. */
+.choices select {
+  min-width: 0;
+}
+
+#status,
+.troubles p {
+  margin: 0;
+  font-weight: 700;
+}
+
+#status:not(:empty),
+#try-again,
+.troubles p:not([hidden]) {
+  margin-top: calc(2 * var(--step));
+}
+
+/* What to do while there's nothing to show. */
+.notice {
+  margin: calc(3 * var(--step)) 0 0;
+}
+
+.notice p {
+  margin: 0 0 calc(2 * var(--step));
+  font-weight: 700;
+}
+
+/* The cars, and under their buttons those that are hidden and those that were removed. */
+.rows {
+  margin: calc(2 * var(--step)) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows > li {
+  border-top: 1px solid var(--line);
+}
+
+/* A car's row: the score, the name, the price, the mileage and the must-haves, each in its column. */
+.rows article {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 3fr) repeat(3, minmax(0, 2fr));
+  align-items: start;
+  justify-items: start;
+  gap: var(--step) calc(2 * var(--step));
+  padding: calc(3 * var(--step)) 0;
+  /* A row out of sight isn't laid out or painted until it comes near, so that a long list is there at once.
+     Nothing is then painted outside the article, but for a focus ring's room around it. */
+  content-visibility: auto;
+  contain-intrinsic-height: auto 112px;
+  overflow-clip-margin: var(--step);
+}
+
+/* Once the list has been scrolled: a position in it then has the real height of every row above. */
+.laid-out .rows article {
+  content-visibility: visible;
+}
+
+.rows p {
+  margin: 0;
+}
+
+/* Over its verdict. */
+.price,
+.mileage {
+  font-weight: 700;
+}
+
+.under {
+  color: var(--muted);
+}
+
+/* What else holds of the car, under its name and facts. */
+.notes {
+  display: flex;
+  grid-column: 2 / -1;
+  flex-wrap: wrap;
+  gap: var(--step) calc(4 * var(--step));
+  font-weight: 700;
+}
+
+/* Details, which opens the row, and the tick box or a removed car's way back. They stay under the score,
+   over two lines of the grid, so that what is opened is beside them, or close under the notes. */
+.row-buttons {
+  display: flex;
+  grid-column: 1;
+  grid-row: 2 / span 2;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--step);
+}
+
+/* The box and its word, both of which tick it. */
+.tick {
+  display: flex;
+  align-items: center;
+  gap: var(--step);
+  cursor: pointer;
+}
+
+.tick:has(:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Narrow enough for the score's column. */
+.rows .put-back-button {
+  padding-right: calc(2 * var(--step));
+  padding-left: calc(2 * var(--step));
+}
+
+.details {
+  display: flex;
+  grid-column: 2 / -1;
+  flex-direction: column;
+  gap: calc(2 * var(--step));
+}
+
+/* Remove, as wide as its words. */
+.details button {
+  align-self: flex-start;
+}
+
+.details ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* An open row is on the surface colour, which reaches a little past it on both sides without moving anything. */
+.rows > li:has([aria-expanded='true']) {
+  background: var(--surface);
+  box-shadow:
+    calc(-2 * var(--step)) 0 0 var(--surface),
+    calc(2 * var(--step)) 0 0 var(--surface);
+}
+
+#show-hidden,
+#show-removed {
+  display: block;
+  margin-top: calc(3 * var(--step));
+}
+
+#removal {
+  margin: 0;
+  font-weight: 700;
+}
+
+/* In sight however far down the list the button was that it answers. */
+#removal:not(:empty) {
+  position: sticky;
+  /* Above what is in the rows, which is positioned too. */
+  z-index: 1;
+  bottom: 0;
+  padding: calc(2 * var(--step)) 0;
+  border-top: 1px solid var(--line);
+  background: var(--page);
+}
+
+/* Zoomed, there's no room for columns, so the facts of a row stack. Under 300 they don't, as above. */
+@media (min-width: 300px) and (max-width: 700px) {
+  .rows article {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .notes {
+    grid-column: auto;
+    flex-direction: column;
+  }
+
+  .row-buttons,
+  .details {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  /* Side by side, since there's little height. */
+  .row-buttons {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: var(--step) calc(4 * var(--step));
+  }
+}
+
+/* ----- The ticked cars ----- */
+
+/* Under what scrolls, which gives it its room, so that it covers nothing. With none ticked it takes none. */
+#compare-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(2 * var(--step));
+}
+
+#compare-bar:has(#ticked:not(:empty)) {
+  padding: calc(2 * var(--step)) calc(4 * var(--step));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+#ticked {
+  margin: 0;
+  font-weight: 700;
+}
+
+/* It belongs to the shortlist alone. */
+body:has(#shortlist[hidden]) #compare-bar {
+  display: none;
+}
+
+/* ----- Tones ----- */
+
+/* The fill and ink of each, for words that have a mark of their own before them. */
+[data-tone] {
+  /* Keeps what is only for a screen reader inside, so that it scrolls with its row. */
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--step);
+  padding: var(--step) calc(2 * var(--step));
+  border-radius: var(--round);
+  font-weight: 700;
+}
+
+[data-tone] svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+[data-tone='good'] {
+  background: var(--good-fill);
+  color: var(--good-ink);
+}
+
+[data-tone='caution'] {
+  background: var(--caution-fill);
+  color: var(--caution-ink);
+}
+
+[data-tone='bad'] {
+  background: var(--bad-fill);
+  color: var(--bad-ink);
+}
+
+[data-tone='neutral'] {
+  background: var(--neutral-fill);
+  color: var(--neutral-ink);
+}
+
+/* For a screen reader alone. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ----- The comparison ----- */
+
+/* The heading and Back side by side, and the table under them. */
+#compare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(2 * var(--step));
+  padding: calc(4 * var(--step));
+}
+
+/* Its columns are the same width whatever is in them, so that a long name wraps and widens nothing. */
+#comparison {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+#comparison th,
+#comparison td {
+  padding: calc(2 * var(--step)) var(--step);
+  border-top: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* The column of the rows' names, by its empty first cell. */
+#comparison thead td {
+  width: 20%;
+  border-top: 0;
+}
+
+/* Best, on a line of its own under the words, and as wide as itself. */
+#comparison [data-tone] {
+  display: flex;
+  width: fit-content;
+  margin-top: var(--step);
+}
+
+/* Zoomed, the cars need the room that is around the table. */
+@media (min-width: 300px) and (max-width: 700px) {
+  #compare {
+    padding: calc(2 * var(--step));
+  }
+}
+
+/* ----- Setup ----- */
+
+#setup {
+  padding: calc(4 * var(--step));
+}
+
+/* A white panel with a thin line around it, for each form. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(2 * var(--step));
+  margin-top: calc(4 * var(--step));
+  padding: calc(4 * var(--step));
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+}
+
+.panel p {
+  margin: 0;
+}
+
+.panel label {
+  display: block;
+}
+
+/* ----- Models ----- */
+
+#models,
+#seen-models,
+.open-model ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#models {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: stretch;
+  gap: calc(2 * var(--step));
+}
+
+#models > li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: stretch;
+  gap: calc(2 * var(--step));
+}
+
+/* An arrow, drawn, that points down when the model is open. */
+#models > li > button::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: calc(2 * var(--step));
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  vertical-align: 2px;
+  transform: rotate(-45deg);
+}
+
+#models > li > button[aria-expanded='true']::after {
+  vertical-align: 4px;
+  transform: rotate(45deg);
+}
+
+.open-model {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: stretch;
+  gap: calc(2 * var(--step));
+  padding: calc(3 * var(--step));
+  border-radius: var(--corner);
+  background: var(--surface);
+}
+
+#seen-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(2 * var(--step));
+}
+
+#models:empty,
+#seen-models:empty {
+  display: none;
+}
+
+/* The usual must-haves, grouped under their name, with no box around them. */
+.usual {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.usual legend {
+  margin-bottom: calc(2 * var(--step));
+  padding: 0;
+  font-weight: 700;
+}
+
+.usual button {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(2 * var(--step));
+}
+
+/* A tick, drawn, so that a pressed one isn't told by colour alone. Its room is there either way, so that no
+   button moves as one is pressed. */
+.usual button::before {
+  content: '';
+  width: 4px;
+  height: 8px;
+  margin: 0 2px 2px;
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  visibility: hidden;
+}
+
+.usual button[aria-pressed='true']::before {
+  visibility: visible;
+}
+
+#own-full,
+#usual-status,
+#must-have-removed {
+  font-weight: 700;
+}
+
+.must-haves-said {
+  align-self: stretch;
+}
+
+/* In sight however far from it the button was that it answers, as on the shortlist. */
+.must-haves-said:has(p:not(:empty)) {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  padding: calc(2 * var(--step)) 0;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.removal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(2 * var(--step));
+}
+
+#own-name:disabled {
+  opacity: 0.6;
+}
+
+#remove-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(2 * var(--step));
+  font-weight: 700;
+}
+
+/* The make and model fields, and the must-have's name, laid out as the panel is. */
+#model-form,
+#edit-form,
+#own-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(2 * var(--step));
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(2 * var(--step));
+}
+
+/* Why a field can't be saved. Empty, it takes no room. */
+.why {
+  font-weight: 700;
+}
+
+.why:empty {
+  display: none;
+}
+
+/* ----- What is said at the bottom, zoomed ----- */
+
+/* With little height, long words that stay at the bottom would be over what has the focus, so they take their
+   own place. That a save failed is short: it stays, and what has the focus is scrolled from under it. */
+@media (max-height: 400px) {
+  #removal:not(:empty, :has(.failed)),
+  .must-haves-said:has(p:not(:empty)) {
+    position: static;
+  }
+
+  /* The box goes, so that the failure alone can stay, however far up from its place. */
+  .must-haves-said:has(.failed) {
+    display: contents;
+  }
+
+  #usual-status:has(.failed) {
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+    align-self: stretch;
+    padding: calc(2 * var(--step)) 0;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+}
+
+/* ----- The open model's must-haves, each with its Wordings button and what that opens ----- */
+
+#open-must-haves {
+  align-self: stretch;
+}
+
+/* The name takes the room, and its two buttons stay side by side at the end. What one opens is under them all. */
+.must-haves > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: calc(2 * var(--step));
+  padding: var(--step) 0;
+  border-top: 1px solid var(--line);
+}
+
+.must-haves form {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(2 * var(--step));
+  padding-bottom: calc(2 * var(--step));
+}
+
+.must-haves [role='status'] {
+  font-weight: 700;
+}
+
+/* The field for the wordings is as wide as its row. */
+.must-haves form > p:has(textarea) {
+  align-self: stretch;
+}
+
+.must-haves textarea {
+  width: 100%;
+}

@@ -3,7 +3,7 @@ import type { Answer } from '@pick-of-the-lot/shared';
 import { onMessage } from './messages.ts';
 
 const own = 'chrome-extension://ourid/';
-const page = { id: 'ourid', url: `${own}settings.html` };
+const page = { id: 'ourid', url: `${own}popup.html` };
 const content = {
   id: 'ourid',
   url: 'https://www.sytner.co.uk/used-cars',
@@ -178,6 +178,36 @@ test('sends nothing when a car is read again, or gone again, and only the time d
   await send(carPage({ kind: 'gone' }), content);
   vi.setSystemTime(now + 2 * day);
   expect(await toldBy(carPage({ kind: 'gone' }), content)).toEqual([]);
+});
+
+const again = (result: object, id = card.id) => ({ ...carPage(result, id), again: true });
+
+test.each([
+  ['a good read of a stored car', () => again({ kind: 'car', car: read })],
+  ['a gone page of a stored car', () => again({ kind: 'gone' })],
+  ['a page that is not of a used car', () => again({ kind: 'not-used' })],
+  ['a page that could not be read', () => again({ kind: 'unreadable' })],
+  ['a page that is another page', () => again({ kind: 'other-page' })],
+  ['a gone page of a car that is not stored', () => again({ kind: 'gone' }, uuid(2))],
+])('sends nothing for %s that is sent again, which wrote nothing', async (_, message) => {
+  await haveCar();
+  await send(goodRead, content);
+  await settled();
+  set.mockClear();
+
+  expect(await toldBy(message(), content)).toEqual([]);
+  expect(set).not.toHaveBeenCalled();
+});
+
+test('tells the tabs once when a page sent again stores its car, so that two tabs stop', async () => {
+  await send(saveModel());
+  await settled();
+  const sentAgain = again({ kind: 'car', car: read });
+
+  // The first of two tabs on the same car stores it. What each of them then sends tells nobody.
+  expect(await toldBy(sentAgain, content)).toEqual(both);
+  expect(await toldBy(sentAgain, content)).toEqual([]);
+  expect(await toldBy(sentAgain, content)).toEqual([]);
 });
 
 test('sends nothing for the cards that a tab sends, or every tab would ask again forever', async () => {

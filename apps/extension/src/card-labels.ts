@@ -1,12 +1,14 @@
 import {
   labelText,
   productName,
+  toneOf,
   type Answer,
   type CarId,
   type Label,
   type SeenCar,
 } from '@pick-of-the-lot/shared';
 import { readCard } from './cards.ts';
+import { colours, font, labelStyles, scoreLabel, shapes, toneLabel } from './looks.ts';
 import { contextGone, removeNote, showNote } from './note.ts';
 
 // The labels on Sytner's cards. The page is another party's, so all that's added to a card is one element, after
@@ -15,18 +17,18 @@ import { contextGone, removeNote, showNote } from './note.ts';
 /** The most cards that one message may carry. */
 const mostCards = 100;
 
-// The words carry the meaning, and every label looks alike. Each has its own fill, so that its text is read on any
-// page. The sizes are in em, since a page may set its own size for rem.
+// The strip has its own fill, so that its text is read on any card. The sizes are in pixels, since a page may set its
+// own size for rem.
 const styles = `
   :host { all: initial !important; display: block !important; }
-  ul {
-    display: flex; flex-wrap: wrap; gap: 0.25em; margin: 0; padding: 0.5em; list-style: none;
-    font: 600 0.875em/1.4 system-ui, sans-serif;
+  .strip {
+    display: flex; flex-direction: column; align-items: start; gap: ${shapes.step}px; padding: ${2 * shapes.step}px;
+    border-top: ${shapes.line} solid ${colours.line}; border-radius: ${shapes.corner};
+    background: ${colours.page}; color: ${colours.ink}; font: 400 14px/1.4 ${font};
   }
-  li {
-    padding: 0.125em 0.5em; border: 1px solid #595959; border-radius: 0.25em;
-    background: #fff; color: #1a1a1a; overflow-wrap: anywhere;
-  }
+  .name { margin: 0; color: ${colours.muted}; font-size: 12px; }
+  ul { display: flex; flex-wrap: wrap; gap: ${shapes.step}px; margin: 0; padding: 0; list-style: none; }
+  ${labelStyles}
 `;
 
 /** The element that holds a card's labels. */
@@ -63,22 +65,32 @@ export function removeLabels(from: ParentNode): void {
   for (const host of from.querySelectorAll(labelsTag)) host.remove();
 }
 
+/** A label in the strip. */
+const stripLabel = (page: Document, label: Label): HTMLLIElement =>
+  label.kind === 'score'
+    ? scoreLabel(page, label.score, toneOf(label))
+    : toneLabel(page, labelText(label), toneOf(label));
+
 /** Puts these labels on a card that has none. */
 function showLabels(card: Element, labels: Label[]): void {
   if (labels.length === 0 || card.querySelector(labelsTag)) return;
   const page = card.ownerDocument;
   const style = page.createElement('style');
   style.textContent = styles;
+  const strip = page.createElement('div');
+  strip.className = 'strip';
+  const name = page.createElement('p');
+  name.className = 'name';
+  name.textContent = productName;
+  // The list is named with it, so a screen reader hears it once.
+  name.setAttribute('aria-hidden', 'true');
   const list = page.createElement('ul');
   list.setAttribute('aria-label', productName);
-  for (const label of labels) {
-    const item = page.createElement('li');
-    item.textContent = labelText(label);
-    list.append(item);
-  }
+  list.append(...labels.map((label) => stripLabel(page, label)));
+  strip.append(name, list);
   // A name of its own, which the page's styles for its elements don't match.
   const host = page.createElement(labelsTag);
-  host.attachShadow({ mode: 'open' }).append(style, list);
+  host.attachShadow({ mode: 'open' }).append(style, strip);
   card.append(host);
 }
 

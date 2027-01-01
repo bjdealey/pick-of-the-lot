@@ -25,7 +25,7 @@ export function fieldsOf(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? { ...value } : {};
 }
 
-/** Whether this can be a number of miles a year in Settings: a whole one from 1,000 to 50,000. */
+/** Whether this can be a number of miles a year: a whole one from 1,000 to 50,000. */
 export function isMiles(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1_000 && value <= 50_000;
 }
@@ -391,7 +391,8 @@ export async function addCards(cards: SeenCar[], now: number) {
 /**
  * For the worker, with what the car page of this id said. A good read is stored when a saved model matches it. A gone
  * car that is stored is marked so, and one that isn't a used car is deleted. Notes since when car pages couldn't be
- * read. Returns the saved models, and the car as it is then stored: null when what the page said was stored for none.
+ * read. Returns the saved models, the car as it is then stored, and with it all the cars then stored: when what the
+ * page said was stored for no car, null and none.
  */
 export async function saveCarPage(id: CarId, result: CarPageResult, now: number) {
   const found = await chrome.storage.local.get(['models', 'cars', 'readTrouble']);
@@ -401,7 +402,7 @@ export async function saveCarPage(id: CarId, result: CarPageResult, now: number)
   const since = timeOrNull(trouble.carPagesSince);
   const entry = storedEntry(cars[id], now);
   const stored = parseCar(id, entry);
-  const nothing = { models, car: null };
+  const nothing = { models, car: null, cars: {} };
 
   if (result.kind === 'car') {
     const changes = since === null ? {} : { carPagesSince: null };
@@ -413,14 +414,14 @@ export async function saveCarPage(id: CarId, result: CarPageResult, now: number)
     }
     cars[id] = { ...entry, ...mergeCar(stored ?? undefined, result.car, now) };
     const kept = await writeSeenCars(cars, items, trouble, changes, now);
-    return { models, car: kept[id] ?? null };
+    return { models, car: kept[id] ?? null, cars: kept };
   }
 
   if (result.kind === 'gone' && stored) {
     const changes = { lastSeenAt: now, goneAt: stored.goneAt ?? now };
     cars[id] = { ...entry, ...changes };
-    await writeSeenCars(cars, {}, trouble, {}, now);
-    return { models, car: { ...stored, ...changes } };
+    const kept = await writeSeenCars(cars, {}, trouble, {}, now);
+    return { models, car: { ...stored, ...changes }, cars: kept };
   }
   if (result.kind === 'not-used') {
     await noteNotUsed(id);
@@ -433,6 +434,20 @@ export async function saveCarPage(id: CarId, result: CarPageResult, now: number)
     await write({ readTrouble: { ...trouble, carPagesSince: now } });
   }
   return nothing;
+}
+
+/**
+ * For the worker, with a car page that a tab has sent before, and sends again for its note. Nobody has seen it anew,
+ * so nothing is written for a stored car. A read or gone car that isn't stored is taken as a first message, and what
+ * the other pages say was noted the first time. Returns as `saveCarPage` does.
+ */
+export async function addCarPage(id: CarId, result: CarPageResult, now: number) {
+  const found = await chrome.storage.local.get(['models', 'cars']);
+  const models = parseModels(found.models);
+  if (result.kind !== 'car' && result.kind !== 'gone') return { models, car: null, cars: {} };
+  const car = parseCar(id, storedEntry(fieldsOf(found.cars)[id], now));
+  if (!car) return saveCarPage(id, result, now);
+  return { models, car, cars: parseCars(found.cars) };
 }
 
 /**

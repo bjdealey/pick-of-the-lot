@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pick of the Lot</title>
+    <link rel="stylesheet" href="./popup.css" />
+  </head>
+  <!-- Hidden until the script knows where the popup was left. -->
+  <body hidden>
+    <header>
+      <h1 tabindex="-1">Pick of the Lot</h1>
+      <nav aria-label="Screens">
+        <button type="button" data-screen="shortlist" aria-current="page">Shortlist</button>
+        <button type="button" data-screen="setup">Setup</button>
+      </nav>
+    </header>
+    <main>
+      <!-- The shortlist. -->
+      <section id="shortlist" aria-labelledby="shortlist-heading">
+        <h2 id="shortlist-heading" tabindex="-1">Shortlist</h2>
+        <p id="status" role="status"></p>
+        <button type="button" id="try-again" hidden>Try again</button>
+        <!-- What couldn't be read, saved or worked out, and since when. -->
+        <div class="troubles" role="status">
+          <p id="unreadable" hidden></p>
+          <p id="unsaved" hidden></p>
+          <p id="unlabelled" hidden></p>
+        </div>
+        <div class="choices">
+          <p>
+            <label for="order">Sort by</label>
+            <select id="order">
+              <option value="best">Best first</option>
+              <option value="price">Lowest price</option>
+              <option value="mileage">Lowest mileage</option>
+              <option value="newest">Newest</option>
+              <option value="last-seen">Last seen</option>
+            </select>
+          </p>
+          <p>
+            <label for="shortlist-model">Model</label>
+            <select id="shortlist-model">
+              <option value="">All models</option>
+            </select>
+          </p>
+        </div>
+        <!-- What to do while there's nothing to show: with no saved model, and with models and no cars. -->
+        <div id="start" class="notice" hidden>
+          <p>Add a model to start</p>
+          <button type="button" class="primary" id="add-first-model">Add a model</button>
+        </div>
+        <p id="no-cars" class="notice" hidden>
+          No cars to show. To find some,
+          <a href="https://www.sytner.co.uk/search" target="_blank" rel="noopener noreferrer"
+            >open Sytner's search</a
+          >
+          and look through the results for your models: their cars are listed here.
+        </p>
+        <ol id="cars" class="rows" aria-label="Cars, best first"></ol>
+        <!-- The cars that lack a must-have, behind a button with their count. -->
+        <button
+          type="button"
+          id="show-hidden"
+          aria-expanded="false"
+          aria-controls="hidden-cars"
+          hidden
+        ></button>
+        <ol id="hidden-cars" class="rows" aria-label="Hidden cars" hidden></ol>
+        <!-- The cars that the user removed, behind a button of their own. -->
+        <button
+          type="button"
+          id="show-removed"
+          aria-expanded="false"
+          aria-controls="removed-cars"
+          hidden
+        >
+          Show removed cars
+        </button>
+        <ol id="removed-cars" class="rows" aria-label="Removed cars" hidden></ol>
+        <!-- What was just removed or put back, or that it couldn't be saved. -->
+        <p id="removal" role="status"></p>
+      </section>
+
+      <!-- The comparison, which is reached from the shortlist. -->
+      <section id="compare" aria-labelledby="compare-heading" hidden>
+        <h2 id="compare-heading" tabindex="-1">Compare</h2>
+        <button type="button" id="back">Back</button>
+        <!-- A column for each ticked car, which the script makes. -->
+        <table id="comparison" aria-labelledby="compare-heading"></table>
+      </section>
+
+      <!-- Setup. -->
+      <section id="setup" aria-labelledby="setup-heading" hidden>
+        <h2 id="setup-heading" tabindex="-1">Setup</h2>
+        <section class="panel" aria-labelledby="models-heading">
+          <h3 id="models-heading">Models</h3>
+          <p id="no-models" hidden>You don't follow any models yet.</p>
+          <ul id="models" aria-labelledby="models-heading"></ul>
+          <!-- Moved into the open model's row. It waits here, hidden, while no model is open. -->
+          <div id="open-model" class="open-model" hidden>
+            <fieldset class="usual" aria-describedby="own-full">
+              <legend>Usual must-haves</legend>
+              <!-- A button for each, pressed or not, which the script makes. -->
+              <div id="usual" class="buttons"></div>
+            </fieldset>
+            <!-- Why no more can be added. Empty while there's room: the buttons and the field are described by it. -->
+            <p id="own-full" tabindex="-1" hidden></p>
+            <!-- Any other must-have, by its name alone. -->
+            <form id="own-form" novalidate aria-label="Add a must-have">
+              <p>
+                <label for="own-name">Other must-have</label>
+                <input id="own-name" autocomplete="off" aria-describedby="own-name-why own-full" />
+              </p>
+              <p class="why" id="own-name-why"></p>
+              <button class="primary" id="own-add">Add must-have</button>
+            </form>
+            <div id="open-must-haves"></div>
+            <!-- The way back from a removal, and what was last done to the must-haves. It stays in sight. A failure is
+                 said last, after all whose failure it says, so that it can stay at the bottom under any of them. -->
+            <div class="must-haves-said">
+              <div class="removal">
+                <p id="must-have-removed" role="status"></p>
+                <button type="button" id="undo-button" aria-describedby="must-have-removed" hidden>
+                  Undo
+                </button>
+              </div>
+              <p id="usual-status" role="status"></p>
+            </div>
+            <p class="buttons" id="model-actions">
+              <button type="button" id="edit-button">Edit</button>
+              <button type="button" id="remove-button">Remove</button>
+            </p>
+            <div id="remove-ask" role="group" aria-labelledby="remove-question" hidden>
+              <p id="remove-question"></p>
+              <p class="buttons">
+                <button type="button" id="remove-yes"></button>
+                <button type="button" id="remove-no" aria-describedby="remove-question">
+                  Cancel
+                </button>
+              </p>
+            </div>
+            <form id="edit-form" novalidate hidden>
+              <p>
+                <label for="edit-make">Make</label>
+                <input id="edit-make" autocomplete="off" aria-describedby="edit-make-why" />
+              </p>
+              <p class="why" id="edit-make-why"></p>
+              <p>
+                <label for="edit-model">Model</label>
+                <input id="edit-model" autocomplete="off" aria-describedby="edit-model-why" />
+              </p>
+              <p class="why" id="edit-model-why"></p>
+              <p class="buttons">
+                <button class="primary" id="edit-save">Save changes</button>
+                <button type="button" id="edit-cancel">Cancel editing</button>
+              </p>
+            </form>
+          </div>
+          <p id="models-full" hidden></p>
+          <p>
+            <label for="model-search">Add a model seen on Sytner</label>
+            <!-- Disabled until the models are read: loading them can't overwrite what was typed. -->
+            <input
+              type="search"
+              id="model-search"
+              autocomplete="off"
+              aria-describedby="models-full"
+              disabled
+            />
+          </p>
+          <ul id="seen-models" aria-label="Models seen on Sytner"></ul>
+          <p id="no-match" role="status"></p>
+          <p id="none-seen" hidden>
+            Open a search on Sytner to see its models here.
+            <a href="https://www.sytner.co.uk/search" target="_blank" rel="noopener noreferrer"
+              >Search on Sytner</a
+            >
+          </p>
+          <button
+            type="button"
+            id="type-model"
+            aria-expanded="false"
+            aria-controls="model-form"
+            disabled
+          >
+            Type a model instead
+          </button>
+          <!-- novalidate: the script says why a model can't be saved, in text tied to its field. -->
+          <form id="model-form" novalidate aria-label="Type a model" hidden>
+            <p>
+              <label for="make">Make</label>
+              <input id="make" autocomplete="off" aria-describedby="make-why" disabled />
+            </p>
+            <p class="why" id="make-why"></p>
+            <p>
+              <label for="model">Model</label>
+              <input id="model" autocomplete="off" aria-describedby="model-why" disabled />
+            </p>
+            <p class="why" id="model-why"></p>
+            <p class="buttons">
+              <button class="primary" id="model-save" disabled>Add model</button>
+              <button type="button" id="model-cancel">Cancel</button>
+            </p>
+          </form>
+          <p id="models-status" role="status"></p>
+        </section>
+        <!-- novalidate: the script says why a number can't be saved, in text tied to its field. -->
+        <form id="mileage" class="panel" novalidate aria-labelledby="mileage-heading">
+          <h3 id="mileage-heading">Mileage</h3>
+          <p>
+            <label for="normal-miles">Normal miles a year</label>
+            <input
+              type="number"
+              id="normal-miles"
+              min="1000"
+              max="50000"
+              aria-describedby="normal-miles-why"
+              disabled
+            />
+          </p>
+          <p class="why" id="normal-miles-why"></p>
+          <p>
+            <label for="heavy-miles">Heavy miles a year</label>
+            <input
+              type="number"
+              id="heavy-miles"
+              min="1000"
+              max="50000"
+              aria-describedby="heavy-miles-why"
+              disabled
+            />
+          </p>
+          <p class="why" id="heavy-miles-why"></p>
+          <!-- Disabled until the saved numbers are filled in: loading them can't overwrite what was typed, and
+               Enter doesn't submit. -->
+          <button class="primary" disabled>Save</button>
+          <p role="status"></p>
+        </form>
+      </section>
+    </main>
+    <!-- How many cars of the shortlist are ticked to be compared. Empty with none. It is under main, which
+         gives it its room, so that it covers nothing. -->
+    <div id="compare-bar">
+      <p id="ticked" role="status"></p>
+      <div class="buttons">
+        <button type="button" id="clear-ticks" hidden>Clear</button>
+        <button type="button" id="compare-button" class="primary" hidden>Compare</button>
+      </div>
+    </div>
+    <script type="module" src="./popup.ts"></script>
+  </body>
+</html>
