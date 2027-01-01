@@ -9,7 +9,12 @@ function whyNot(miles: number): string {
 }
 
 /** For the settings page, which keeps nothing of what is typed. */
-const noDrafts: Drafts = { get: () => undefined, keep: () => {}, drop: () => {} };
+const noDrafts: Drafts = {
+  names: () => [],
+  get: () => undefined,
+  keep: () => {},
+  drop: () => {},
+};
 
 /** Fills the mileage form in, and saves what is submitted. In the popup, what isn't saved is kept as drafts. */
 export async function setUp(page: Document, drafts: Drafts = noDrafts): Promise<void> {

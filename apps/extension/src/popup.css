@@ -444,7 +444,7 @@ main {
 }
 
 /* An arrow, drawn, that points down when the model is open. */
-#models button::after {
+#models > li > button::after {
   content: '';
   display: inline-block;
   width: 6px;
@@ -456,13 +456,17 @@ main {
   transform: rotate(-45deg);
 }
 
-#models button[aria-expanded='true']::after {
+#models > li > button[aria-expanded='true']::after {
   vertical-align: 4px;
   transform: rotate(45deg);
 }
 
 .open-model {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   align-self: stretch;
+  gap: calc(2 * var(--step));
   padding: calc(3 * var(--step));
   border-radius: var(--corner);
   background: var(--surface);
@@ -479,8 +483,17 @@ main {
   display: none;
 }
 
+#remove-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(2 * var(--step));
+  font-weight: 700;
+}
+
 /* The make and model fields, laid out as the panel is. */
-#model-form {
+#model-form,
+#edit-form {
   display: flex;
   flex-direction: column;
   align-items: flex-start;

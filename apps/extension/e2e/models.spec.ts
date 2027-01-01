@@ -3,7 +3,7 @@ import { expect, test, type Extension } from './factory/extension.ts';
 type Page = Awaited<ReturnType<Extension['open']>>;
 type Locator = ReturnType<Page['getByRole']>;
 
-// The settings page and the popup are the extension's own, so these flows need no sample of the site.
+// The popup is the extension's own page, so these flows need no sample of the site.
 
 /** Moves the focus with Tab, as the user does, until it's on this. */
 async function tabTo(page: Page, target: Locator): Promise<void> {
@@ -12,18 +12,6 @@ async function tabTo(page: Page, target: Locator): Promise<void> {
     await page.keyboard.press('Tab');
   }
   await expect(target).toBeFocused();
-}
-
-function parts(settings: Page) {
-  const form = settings.getByRole('form', { name: /^(Add a model|Edit )/ });
-  return {
-    form,
-    make: form.getByRole('combobox', { name: 'Make' }),
-    model: form.getByRole('combobox', { name: 'Model' }),
-    list: settings.getByRole('list', { name: 'Models' }),
-    status: settings.getByRole('region', { name: 'Models' }).getByRole('status'),
-    button: (name: string) => settings.getByRole('button', { name, exact: true }),
-  };
 }
 
 /** The popup's Setup, opened in a tab. With no saved model the popup opens on it. */
@@ -37,7 +25,8 @@ function popupParts(popup: Page) {
     model: form.getByRole('textbox', { name: 'Model' }),
     search: popup.getByRole('searchbox', { name: 'Add a model seen on Sytner' }),
     hint: panel.getByText('Open a search on Sytner to see its models here.'),
-    saved: popup.getByRole('list', { name: 'Models', exact: true }).getByRole('button'),
+    // The models' own buttons, without those in the open one.
+    saved: popup.getByRole('list', { name: 'Models', exact: true }).locator(':scope > li > button'),
     // The panel's last: the one before it is the search field's.
     status: panel.getByRole('status').last(),
     button: (name: string) => popup.getByRole('button', { name, exact: true }),
@@ -53,81 +42,192 @@ async function type(page: Page, make: string, model: string): Promise<void> {
 }
 
 /** Replaces what is in the focused field. */
-async function retype(settings: Page, text: string): Promise<void> {
-  await settings.keyboard.press('ControlOrMeta+a');
-  await settings.keyboard.type(text);
+async function retype(popup: Page, text: string): Promise<void> {
+  await popup.keyboard.press('ControlOrMeta+a');
+  await popup.keyboard.type(text);
 }
 
+/** What is in the open model. */
+function openParts(popup: Page) {
+  const button = (name: string) => popup.getByRole('button', { name, exact: true });
+  const form = popup.getByRole('form', { name: /^Edit / });
+  return {
+    button,
+    form,
+    make: form.getByRole('textbox', { name: 'Make' }),
+    model: form.getByRole('textbox', { name: 'Model' }),
+    question: popup.getByRole('group', { name: /Its cars are removed too\.$/ }),
+  };
+}
+
+/** The makes and models of the stored cars. */
+const storedCars = (popup: Page) =>
+  popup.evaluate(async () => {
+    const { cars } = await chrome.storage.local.get('cars');
+    return Object.values(cars as Record<string, { make: string; model: string }>)
+      .map(({ make, model }) => `${make} ${model}`)
+      .sort();
+  });
+
 test('adds, edits and removes a model by keyboard @smoke', async ({ extension }) => {
-  const settings = await extension.open('settings.html');
-  const { form, make, model, list, status, button } = parts(settings);
-  await expect(button('Add model')).toBeEnabled();
-  await expect(make).toHaveValue('');
-  await expect(model).toHaveValue('');
-  await expect(list.getByRole('listitem')).toHaveCount(0);
+  let popup = await extension.open('popup.html');
+  let parts = popupParts(popup);
+  let open = openParts(popup);
+  await expect(parts.form).toBeVisible();
+  await expect(parts.make).toHaveValue('');
+  await expect(parts.model).toHaveValue('');
+  await expect(parts.saved).toHaveCount(0);
 
-  await tabTo(settings, make);
-  await type(settings, 'BMW', 'X5');
-  await expect(status).toHaveText('Added BMW X5.');
-  await expect(list.getByRole('listitem')).toHaveText([/BMW X5/]);
-  await expect(make).toBeFocused();
-  await expect(make).toHaveValue('');
-  await type(settings, 'Audi', 'A4');
-  await expect(list.getByRole('listitem')).toHaveText([/BMW X5/, /Audi A4/]);
+  await tabTo(popup, parts.make);
+  await type(popup, 'BMW', 'X5');
+  await expect(parts.status).toHaveText('Added BMW X5.');
+  await expect(parts.saved).toHaveText(['BMW X5']);
+  await expect(parts.button('BMW X5')).toBeFocused();
+  await expect(parts.make).toHaveValue('');
+  await tabTo(popup, parts.make);
+  await type(popup, 'Audi', 'A4');
+  await expect(parts.saved).toHaveText(['BMW X5', 'Audi A4']);
 
-  await settings.reload();
-  await expect(list.getByRole('listitem')).toHaveText([/BMW X5/, /Audi A4/]);
+  await popup.reload();
+  await expect(parts.saved).toHaveText(['BMW X5', 'Audi A4']);
+  await expect(parts.button('Audi A4')).toHaveAttribute('aria-expanded', 'true');
+
+  // A car of each, as browsing stores them.
+  await popup.evaluate(() => {
+    const car = (make: string, model: string) => ({
+      make,
+      model,
+      price: 20_000,
+      lastSeenAt: Date.now(),
+    });
+    return chrome.storage.local.set({
+      cars: {
+        '11111111-1111-4111-8111-111111111111': car('BMW', 'X5'),
+        '22222222-2222-4222-8222-222222222222': car('Audi', 'A4'),
+      },
+    });
+  });
 
   // Edit, and think better of it.
-  await tabTo(settings, button('Edit BMW X5'));
-  await settings.keyboard.press('Enter');
-  await expect(form).toHaveAccessibleName('Edit BMW X5');
-  await expect(make).toBeFocused();
-  await expect(make).toHaveValue('BMW');
-  await expect(model).toHaveValue('X5');
-  await tabTo(settings, button('Cancel editing'));
-  await settings.keyboard.press('Enter');
-  await expect(button('Edit BMW X5')).toBeFocused();
-  await expect(form).toHaveAccessibleName('Add a model');
+  await tabTo(popup, parts.button('BMW X5'));
+  await popup.keyboard.press('Enter');
+  await tabTo(popup, open.button('Edit BMW X5'));
+  await popup.keyboard.press('Enter');
+  await expect(open.form).toHaveAccessibleName('Edit BMW X5');
+  await expect(open.make).toBeFocused();
+  await expect(open.make).toHaveValue('BMW');
+  await expect(open.model).toHaveValue('X5');
+  await popup.keyboard.press('Tab');
+  await retype(popup, 'X1');
+  await tabTo(popup, open.button('Cancel editing'));
+  await popup.keyboard.press('Enter');
+  await expect(open.button('Edit BMW X5')).toBeFocused();
+  await expect(open.form).toBeHidden();
 
-  // Edit, ask to remove the same model, then cancel the edit: the question closes.
-  await settings.keyboard.press('Enter');
-  await tabTo(settings, button('Remove BMW X5'));
-  await settings.keyboard.press('Enter');
-  await tabTo(settings, button('Cancel editing'));
-  await settings.keyboard.press('Enter');
-  await expect(button('Edit BMW X5')).toBeFocused();
+  // Half typed, it comes back with the popup, and the cursor stays put when something else is stored.
+  await popup.keyboard.press('Enter');
+  await expect(open.model).toHaveValue('X5');
+  await popup.keyboard.press('Tab');
+  await retype(popup, 'X3');
+  await popup.close();
+  popup = await extension.open('popup.html');
+  parts = popupParts(popup);
+  open = openParts(popup);
+  await expect(open.form).toHaveAccessibleName('Edit BMW X5');
+  await expect(open.make).toHaveValue('BMW');
+  await expect(open.model).toHaveValue('X3');
+  await tabTo(popup, open.model);
+  await popup.keyboard.press('End');
+  await popup.keyboard.press('ArrowLeft');
+  await popup.evaluate(() =>
+    chrome.storage.local.set({ seenModels: [{ make: 'Ford', model: 'Puma' }] }),
+  );
+  await expect(popup.getByRole('button', { name: 'Add Ford Puma' })).toBeVisible();
+  await expect(open.model).toBeFocused();
+  await popup.keyboard.type(' ');
+  await expect(open.model).toHaveValue('X 3');
+  await popup.keyboard.press('Backspace');
 
-  await settings.keyboard.press('Enter');
-  await settings.keyboard.press('Tab');
-  await retype(settings, 'X3');
-  await settings.keyboard.press('Enter');
-  await expect(status).toHaveText('Saved.');
-  await expect(list.getByRole('listitem')).toHaveText([/BMW X3/, /Audi A4/]);
-  await expect(button('Edit BMW X3')).toBeFocused();
+  // Another model has its own.
+  await tabTo(popup, parts.button('Audi A4'));
+  await popup.keyboard.press('Enter');
+  await expect(open.form).toBeHidden();
+  await popup.keyboard.press('Tab');
+  await expect(open.button('Edit Audi A4')).toBeFocused();
+  await tabTo(popup, parts.button('BMW X5'));
+  await popup.keyboard.press('Enter');
+  await expect(open.model).toHaveValue('X3');
+
+  // Ask to remove the model being edited, then cancel the edit: the question closes.
+  await tabTo(popup, open.button('Remove BMW X5'));
+  await popup.keyboard.press('Enter');
+  await expect(open.question).toBeVisible();
+  await tabTo(popup, open.button('Cancel editing'));
+  await popup.keyboard.press('Enter');
+  await expect(open.question).toBeHidden();
+  await expect(open.button('Edit BMW X5')).toBeFocused();
+
+  await popup.keyboard.press('Enter');
+  await popup.keyboard.press('Tab');
+  await retype(popup, 'X3');
+  // Zoomed, as narrow as it goes without scrolling sideways.
+  await popup.setViewportSize({ width: 380, height: 560 });
+  expect(
+    await popup.evaluate(() => {
+      const main = document.querySelector('main')!;
+      return main.scrollWidth - main.clientWidth;
+    }),
+  ).toBe(0);
+  await popup.keyboard.press('Enter');
+  await expect(parts.status).toHaveText('Saved.');
+  await expect(parts.saved).toHaveText(['BMW X3', 'Audi A4']);
+  await expect(open.button('Edit BMW X3')).toBeFocused();
+  await expect(open.form).toBeHidden();
+  // The X5 is no X3.
+  expect(await storedCars(popup)).toEqual(['Audi A4']);
+  await popup.evaluate(async () => {
+    const { cars } = await chrome.storage.local.get('cars');
+    await chrome.storage.local.set({
+      cars: {
+        ...(cars as object),
+        '33333333-3333-4333-8333-333333333333': {
+          make: 'BMW',
+          model: 'X3',
+          price: 20_000,
+          lastSeenAt: Date.now(),
+        },
+      },
+    });
+  });
 
   // Remove, and think better of it.
-  await tabTo(settings, button('Remove BMW X3'));
-  await settings.keyboard.press('Enter');
-  const question = settings.getByRole('group', {
-    name: 'Remove BMW X3? Its cars are removed too.',
-  });
+  await tabTo(popup, open.button('Remove BMW X3'));
+  await popup.keyboard.press('Enter');
+  const question = popup.getByRole('group', { name: 'Remove BMW X3? Its cars are removed too.' });
   await expect(question).toBeVisible();
-  await expect(button('Cancel')).toBeFocused();
-  await settings.keyboard.press('Enter');
+  await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  expect(
+    await popup.evaluate(() => {
+      const main = document.querySelector('main')!;
+      return main.scrollWidth - main.clientWidth;
+    }),
+  ).toBe(0);
+  await popup.keyboard.press('Enter');
   await expect(question).toHaveCount(0);
-  await expect(button('Remove BMW X3')).toBeFocused();
+  await expect(open.button('Remove BMW X3')).toBeFocused();
+  expect(await storedCars(popup)).toEqual(['Audi A4', 'BMW X3']);
 
-  await settings.keyboard.press('Enter');
-  await settings.keyboard.press('Shift+Tab');
-  await expect(button('Remove BMW X3')).toBeFocused();
-  await settings.keyboard.press('Enter');
-  await expect(status).toHaveText('Removed BMW X3.');
-  await expect(list.getByRole('listitem')).toHaveText([/Audi A4/]);
-  await expect(button('Edit Audi A4')).toBeFocused();
+  await popup.keyboard.press('Enter');
+  await popup.keyboard.press('Shift+Tab');
+  await expect(open.button('Remove BMW X3')).toBeFocused();
+  await popup.keyboard.press('Enter');
+  await expect(parts.status).toHaveText('Removed BMW X3.');
+  await expect(parts.saved).toHaveText(['Audi A4']);
+  await expect(parts.button('Audi A4')).toBeFocused();
+  expect(await storedCars(popup)).toEqual(['Audi A4']);
 
-  await settings.reload();
-  await expect(list.getByRole('listitem')).toHaveText([/Audi A4/]);
+  await popup.reload();
+  await expect(parts.saved).toHaveText(['Audi A4']);
 });
 
 test('offers what was seen on cards in the popup, and saves the one that is pressed', async ({
@@ -170,9 +270,7 @@ test('offers what was seen on cards in the popup, and saves the one that is pres
   await expect(added()).toHaveText('Added BMW X5.');
   await expect(saved('BMW X5')).toHaveAttribute('aria-expanded', 'true');
   await expect(saved('Land Rover Defender')).toHaveAttribute('aria-expanded', 'false');
-  await expect(
-    popup.getByRole('list', { name: 'Models', exact: true }).getByRole('button'),
-  ).toHaveText(['Land Rover Defender', 'BMW X5']);
+  await expect(popupParts(popup).saved).toHaveText(['Land Rover Defender', 'BMW X5']);
 
   // The open model and the text in the field come back.
   await search().fill('vel');

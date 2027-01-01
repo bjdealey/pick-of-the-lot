@@ -35,6 +35,39 @@
           <h3 id="models-heading">Models</h3>
           <p id="no-models" hidden>You don't follow any models yet.</p>
           <ul id="models" aria-labelledby="models-heading"></ul>
+          <!-- Moved into the open model's row. It waits here, hidden, while no model is open. -->
+          <div id="open-model" class="open-model" hidden>
+            <div id="open-must-haves"></div>
+            <p class="buttons" id="model-actions">
+              <button type="button" id="edit-button">Edit</button>
+              <button type="button" id="remove-button">Remove</button>
+            </p>
+            <div id="remove-ask" role="group" aria-labelledby="remove-question" hidden>
+              <p id="remove-question"></p>
+              <p class="buttons">
+                <button type="button" id="remove-yes"></button>
+                <button type="button" id="remove-no" aria-describedby="remove-question">
+                  Cancel
+                </button>
+              </p>
+            </div>
+            <form id="edit-form" novalidate hidden>
+              <p>
+                <label for="edit-make">Make</label>
+                <input id="edit-make" autocomplete="off" aria-describedby="edit-make-why" />
+              </p>
+              <p class="why" id="edit-make-why"></p>
+              <p>
+                <label for="edit-model">Model</label>
+                <input id="edit-model" autocomplete="off" aria-describedby="edit-model-why" />
+              </p>
+              <p class="why" id="edit-model-why"></p>
+              <p class="buttons">
+                <button class="primary" id="edit-save">Save changes</button>
+                <button type="button" id="edit-cancel">Cancel editing</button>
+              </p>
+            </form>
+          </div>
           <p id="models-full" hidden></p>
           <p>
             <label for="model-search">Add a model seen on Sytner</label>
