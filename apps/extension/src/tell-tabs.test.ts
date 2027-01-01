@@ -32,6 +32,8 @@ const write = async (items: Record<string, unknown>) => {
   Object.assign(store, structuredClone(items));
 };
 const set = vi.fn(write);
+/** What is kept until the browser closes. */
+let session: Record<string, unknown>;
 
 const siteTabs = async () => [{ id: 1 }, { id: 2 }] as chrome.tabs.Tab[];
 const query = vi.fn(siteTabs);
@@ -39,6 +41,7 @@ const sendToTab = vi.fn(async (_tab: number, _message: unknown): Promise<unknown
 
 beforeEach(() => {
   store = {};
+  session = {};
   get.mockReset().mockImplementation(readStore);
   set.mockReset().mockImplementation(write);
   query.mockReset().mockImplementation(siteTabs);
@@ -47,7 +50,16 @@ beforeEach(() => {
   vi.setSystemTime(now);
   vi.stubGlobal('chrome', {
     runtime: { id: 'ourid', getURL: (path: string) => `${own}${path}` },
-    storage: { local: { get, set } },
+    storage: {
+      local: { get, set },
+      session: {
+        get: async (key: string) =>
+          key in session ? { [key]: structuredClone(session[key]) } : {},
+        set: async (items: Record<string, unknown>) => {
+          Object.assign(session, structuredClone(items));
+        },
+      },
+    },
     tabs: { query, sendMessage: sendToTab },
   });
 });

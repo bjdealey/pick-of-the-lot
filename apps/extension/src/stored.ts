@@ -318,6 +318,50 @@ export async function saveCards(cards: SeenCar[], unreadable: number, now: numbe
 }
 
 /**
+ * The ids of the cars whose pages said that they aren't used ones. A card can't say so, and an open tab may send one
+ * again, so they are kept for as long as the browser runs, through the worker's stops.
+ * https://developer.chrome.com/docs/extensions/reference/api/storage#property-session
+ */
+async function readNotUsed(): Promise<Set<unknown>> {
+  const { notUsed } = await chrome.storage.session.get('notUsed');
+  return new Set(listOf(notUsed));
+}
+
+async function noteNotUsed(id: CarId): Promise<void> {
+  const notUsed = await readNotUsed();
+  await chrome.storage.session.set({ notUsed: [...notUsed.add(id)] });
+}
+
+/**
+ * For the worker, with cards that a tab has sent before, and sends again for their labels. Nobody has seen them anew,
+ * so nothing of a stored car changes, and no name or trouble is noted. Adds the cars of saved models that aren't
+ * stored, such as those of a model just saved, but none that isn't a used one. Returns as `saveCards` does.
+ */
+export async function addCards(cards: SeenCar[], now: number) {
+  const found = await chrome.storage.local.get(['models', 'cars', 'readTrouble']);
+  const models = parseModels(found.models);
+  const cars = { ...fieldsOf(found.cars) };
+  const notUsed = await readNotUsed();
+  const ids = new Set<CarId>();
+  let added = false;
+  for (const card of cards) {
+    const { id } = card;
+    if (!matchModel(card, models)) continue;
+    // One unseen for 30 days stays as it is, and the next write deletes it.
+    if (!parseCar(id, cars[id])) {
+      if (notUsed.has(id)) continue;
+      cars[id] = { ...storedEntry(cars[id], now), ...mergeCar(undefined, card, now) };
+      added = true;
+    }
+    ids.add(id);
+  }
+  const stored = added
+    ? await writeSeenCars(cars, {}, fieldsOf(found.readTrouble), {}, now)
+    : keptCars(parseCars(cars), now);
+  return { ids: [...ids], models, cars: stored };
+}
+
+/**
  * For the worker, with what the car page of this id said. A good read is stored when a saved model matches it. A gone
  * car that is stored is marked so, and one that isn't a used car is deleted. Notes since when car pages couldn't be
  * read. Returns the saved models, and the car as it is then stored: null when what the page said was stored for none.
@@ -351,9 +395,12 @@ export async function saveCarPage(id: CarId, result: CarPageResult, now: number)
     await writeCars(cars, {}, now);
     return { models, car: { ...stored, ...changes } };
   }
-  if (result.kind === 'not-used' && Object.hasOwn(cars, id)) {
-    delete cars[id];
-    await writeCars(cars, {}, now);
+  if (result.kind === 'not-used') {
+    await noteNotUsed(id);
+    if (Object.hasOwn(cars, id)) {
+      delete cars[id];
+      await writeCars(cars, {}, now);
+    }
   }
   if (result.kind === 'unreadable' && since === null) {
     await chrome.storage.local.set({ readTrouble: { ...trouble, carPagesSince: now } });

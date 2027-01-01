@@ -29,16 +29,28 @@ const write = async (items: Record<string, unknown>) => {
   Object.assign(store, structuredClone(items));
 };
 const set = vi.fn(write);
+/** What is kept until the browser closes. */
+let session: Record<string, unknown>;
 
 beforeEach(() => {
   store = {};
+  session = {};
   get.mockClear();
   set.mockReset().mockImplementation(write);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(now);
   vi.stubGlobal('chrome', {
     runtime: { id: 'ourid', getURL: (path: string) => `${own}${path}` },
-    storage: { local: { get, set } },
+    storage: {
+      local: { get, set },
+      session: {
+        get: async (key: string) =>
+          key in session ? { [key]: structuredClone(session[key]) } : {},
+        set: async (items: Record<string, unknown>) => {
+          Object.assign(session, structuredClone(items));
+        },
+      },
+    },
   });
 });
 
@@ -402,6 +414,83 @@ test('gives the same stored result for a message sent twice as once', async () =
   const once = structuredClone(store);
   expect(await send()).toEqual(first);
   expect(store).toEqual(once);
+});
+
+/** The same cards from the same tab, which asks for their labels again. */
+const seenAgain = (cars: unknown, unreadable: unknown = 0) =>
+  send({ type: 'cards-seen', cars, unreadable, again: true });
+const carPage = (result: object) => send({ type: 'car-page-seen', id: uuid(1), result });
+
+test('changes nothing of a car when a stale card of it is sent again, days after its page was read', async () => {
+  store.models = [x5];
+  await seen([card(1)]);
+
+  // The car page, in another tab, says a lower price. The first tab still shows the old one.
+  vi.setSystemTime(now + day);
+  await carPage({ kind: 'car', car: card(1, { price: 38_000, options: lines }) });
+  const read = structuredClone(store.cars);
+
+  vi.setSystemTime(now + 9 * day);
+  set.mockClear();
+  expect(await seenAgain([card(1)])).toEqual(
+    labelled({ [uuid(1)]: [{ kind: 'missing', name: 'Tow bar', more: 0 }] }),
+  );
+  expect(store.cars).toEqual(read);
+  expect(set).not.toHaveBeenCalled();
+});
+
+test('adds the cars of a model saved since their cards were first sent', async () => {
+  const before = stored(2, { lastSeenAt: now - 3 * day, firstSeenAt: now - 3 * day, later: 1 });
+  store = { models: [x5], cars: byId(before) };
+  expect(await seenAgain([card(1), card(2, { price: 45_000 })])).toEqual(
+    labelled({ [uuid(1)]: [{ kind: 'unread' }], [uuid(2)]: [{ kind: 'unread' }] }),
+  );
+  expect(store.cars).toEqual(byId(stored(1), before));
+});
+
+test('does not add again a car that was just deleted as not used', async () => {
+  store = { models: [x5], cars: byId(stored(1)) };
+  await carPage({ kind: 'not-used' });
+  expect(await seenAgain([card(1), card(2)])).toEqual(
+    labelled({ [uuid(2)]: [{ kind: 'unread' }] }),
+  );
+  expect(carIds()).toEqual([uuid(2)]);
+});
+
+test('does not add a car that was found not to be used before its model was saved', async () => {
+  await carPage({ kind: 'not-used' });
+  store.models = [x5];
+  expect(await seenAgain([card(1)])).toEqual(labelled({}));
+  expect(store).not.toHaveProperty('cars');
+});
+
+test('does not bring back a car unseen for 30 days when its card is sent again', async () => {
+  const old = stored(1, { lastSeenAt: now - 30 * day });
+  store = { models: [x5], cars: byId(old) };
+  expect(await seenAgain([card(1)])).toEqual(labelled({}));
+  expect(store.cars).toEqual(byId(old));
+});
+
+test('leaves the names and the troubles as they are when cards are sent again', async () => {
+  store = { models: [x5], readTrouble: { cardsSince: 5 }, cars: byId(stored(1)) };
+  await seenAgain([card(1), other('Audi', 'A4')], 2);
+  await seenAgain([], 2);
+  expect(set).not.toHaveBeenCalled();
+});
+
+test('notes since when a car that is sent again could not be saved', async () => {
+  store.models = [x5];
+  set.mockImplementation(full);
+  expect(await seenAgain([card(1)])).toEqual(failed);
+  expect(store.readTrouble).toEqual({ savingSince: now });
+});
+
+test("answers 'invalid' to a mark that is not true or false, and writes nothing", async () => {
+  store.models = [x5];
+  expect(await send({ type: 'cards-seen', cars: [card(1)], unreadable: 0, again: 'yes' })).toEqual(
+    invalid,
+  );
+  expect(set).not.toHaveBeenCalled();
 });
 
 const shortlist = { id: 'ourid', url: `${own}shortlist.html` };

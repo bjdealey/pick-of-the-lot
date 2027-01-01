@@ -69,13 +69,12 @@ function showLabels(card: Element, labels: Label[]): void {
 
 /** The worker's labels for these cards, or null when there are none to be had. */
 async function labelsFor(
-  cars: SeenCar[],
-  unreadable: number,
+  message: { cars: SeenCar[]; unreadable: number; again?: true },
   load: PageLoad,
 ): Promise<Record<CarId, Label[]> | null> {
   try {
     const answer: Answer<{ labels: Record<CarId, Label[]> }> | undefined =
-      await chrome.runtime.sendMessage({ type: 'cards-seen', cars, unreadable });
+      await chrome.runtime.sendMessage({ type: 'cards-seen', ...message });
     // When the worker can't save, the shortlist says so.
     return answer?.ok ? answer.value.labels : null;
   } catch {
@@ -85,47 +84,29 @@ async function labelsFor(
   }
 }
 
-/**
- * Reads these cards, sends the worker what those that are new or changed say, and puts the labels that it answers
- * with on them.
- */
-export async function labelCards(
-  cards: Iterable<Element>,
-  load: PageLoad = newPageLoad(),
-): Promise<void> {
-  const read: { card: Element; car: SeenCar; known: { facts: string; labels: Label[] } }[] = [];
-  let unreadable = 0;
-  for (const card of cards) {
-    const car = readCard(card);
-    const facts = JSON.stringify(car);
-    const before = load.cards.get(card);
-    if (before?.facts === facts) {
-      // It says what it did, though the site may have taken its labels away.
-      showLabels(card, before.labels);
-      continue;
-    }
-    // Any labels it has are for what it said before: the site reuses cards.
-    removeLabels(card);
-    const known = { facts, labels: [] };
-    load.cards.set(card, known);
-    if (car === 'unreadable') unreadable += 1;
-    else {
-      load.readable = true;
-      if (car !== 'new') read.push({ card, car, known });
-    }
-  }
-  // A page of cards of which none can be read is still told of, for the shortlist's message. A new car's card was read.
-  if (read.length === 0 && (unreadable === 0 || load.readable)) return;
+/** A card that was read, what it said, and what is to be remembered of it. */
+interface ReadCard {
+  card: Element;
+  car: SeenCar;
+  known: { facts: string; labels: Label[] };
+}
 
+/** Sends these, 100 at most in a message, and labels their cards. False: there are no labels to be had. */
+async function labelRead(
+  read: ReadCard[],
+  { unreadable, again }: { unreadable: number; again?: true },
+  load: PageLoad,
+): Promise<boolean> {
   let start = 0;
   do {
     const batch = read.slice(start, start + mostCards);
-    const labels = await labelsFor(
-      batch.map(({ car }) => car),
-      start === 0 ? unreadable : 0,
-      load,
-    );
-    if (!labels) return;
+    const message = {
+      cars: batch.map(({ car }) => car),
+      unreadable: start === 0 ? unreadable : 0,
+      ...(again && { again }),
+    };
+    const labels = await labelsFor(message, load);
+    if (!labels) return false;
     for (const { card, car, known } of batch) {
       known.labels = labels[car.id] ?? [];
       // The card may show another car by now.
@@ -135,4 +116,47 @@ export async function labelCards(
     }
     start += mostCards;
   } while (start < read.length);
+  return true;
+}
+
+/**
+ * Reads these cards, sends the worker what those that are new or changed say, and puts the labels that it answers
+ * with on them. With `again`, as after a change to what labels are worked out from, those that say what they did are
+ * sent too, marked so that the worker doesn't take them for a new sighting.
+ */
+export async function labelCards(
+  cards: Iterable<Element>,
+  load: PageLoad = newPageLoad(),
+  again = false,
+): Promise<void> {
+  const seen: ReadCard[] = [];
+  const repeated: ReadCard[] = [];
+  let unreadable = 0;
+  for (const card of cards) {
+    const car = readCard(card);
+    const facts = JSON.stringify(car);
+    const before = load.cards.get(card);
+    const unchanged = before?.facts === facts;
+    if (unchanged && !again) {
+      // It says what it did, though the site may have taken its labels away.
+      showLabels(card, before.labels);
+      continue;
+    }
+    // Any labels it has are for what it said before, as the site reuses cards, or may no longer hold.
+    removeLabels(card);
+    const known = { facts, labels: [] };
+    load.cards.set(card, known);
+    if (car === 'unreadable') {
+      // Counted when it was first read.
+      if (!unchanged) unreadable += 1;
+    } else {
+      load.readable = true;
+      if (car !== 'new') (unchanged ? repeated : seen).push({ card, car, known });
+    }
+  }
+  // A page of cards of which none can be read is still told of, for the shortlist's message. A new car's card was read.
+  if (seen.length > 0 || (unreadable > 0 && !load.readable)) {
+    if (!(await labelRead(seen, { unreadable }, load))) return;
+  }
+  if (repeated.length > 0) await labelRead(repeated, { unreadable: 0, again: true }, load);
 }

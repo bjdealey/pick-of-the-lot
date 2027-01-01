@@ -58,7 +58,8 @@ test('changes the labels in an open tab after a change in Settings or in another
   await expect(second.getByRole('region', { name: 'Pick of the Lot' })).toContainText(
     'Missing: Panoramic roof.',
   );
-  await expect(wordsIn(1)).toHaveText(['Missing: Panoramic roof', 'Heavy miles']);
+  // Its page says far fewer miles than its card in the first tab, which doesn't put its own figure back.
+  await expect(wordsIn(1)).toHaveText(['Missing: Panoramic roof']);
   await expect(wordsIn(4)).toHaveText(['High miles', 'Open to check options']);
 
   // Without the model, no label holds.

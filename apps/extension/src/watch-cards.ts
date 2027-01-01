@@ -31,8 +31,8 @@ export function watchCards(page: Document): () => void {
   const touched = new Set<Element>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const read = async (cards: Iterable<Element>) => {
-    await labelCards(cards, load);
+  const read = async (cards: Iterable<Element>, again = false) => {
+    await labelCards(cards, load, again);
     if (!load.lost) return;
     observer.disconnect();
     clearTimeout(timer);
@@ -59,11 +59,6 @@ export function watchCards(page: Document): () => void {
   });
   void read(page.querySelectorAll(cardSelector));
 
-  return () => {
-    // A page of which no card could be read has no labels, and it was told of when it was read.
-    if (!load.readable) return;
-    // Nothing that was read is still known, so each card loses its labels and gets the ones that hold now.
-    load.cards = new WeakMap();
-    void read(page.querySelectorAll(cardSelector));
-  };
+  // Each card loses its labels and gets the ones that hold now.
+  return () => void read(page.querySelectorAll(cardSelector), true);
 }

@@ -25,6 +25,7 @@ interface Sent {
   type: string;
   cars: SeenCar[];
   unreadable: number;
+  again?: boolean;
 }
 
 const heavy: Label[] = [{ kind: 'heavy-miles' }];
@@ -311,8 +312,30 @@ test('sends all its cards again when asked, and shows what the worker then says'
     [idOf(1), idOf(2), idOf(3)],
     [idOf(1), idOf(2), idOf(3)],
   ]);
+  // Marked, so that the worker doesn't take it for a new sighting of them.
+  expect(sendMessage.mock.calls.map(([message]) => message.again)).toEqual([undefined, true]);
   expect(cards().map(labelsOf)).toEqual([['High miles'], [], ['Heavy miles']]);
   expect(cards().map((element) => hostsOf(element).length)).toEqual([1, 0, 1]);
+});
+
+test('sends as seen the cards that are new or changed when it is asked to send them again', async () => {
+  labelled = { [idOf(1)]: heavy, [idOf(2)]: heavy, [idOf(3)]: high };
+  const readAgain = await watch(card(1), card(2));
+  sendMessage.mockClear();
+
+  // The site has changed the page, and the changes are still being gathered.
+  cardAt(1).setAttribute('data-vehicle-price', '19000');
+  add(card(3));
+  readAgain();
+  await pass(300);
+
+  expect(
+    sendMessage.mock.calls.map(([{ cars, again }]) => [cars.map(({ id }) => id), again]),
+  ).toEqual([
+    [[idOf(2), idOf(3)], undefined],
+    [[idOf(1)], true],
+  ]);
+  expect(cards().map(labelsOf)).toEqual([['Heavy miles'], ['Heavy miles'], ['High miles']]);
 });
 
 test('drops an answer from before it was asked to send them again', async () => {
