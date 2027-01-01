@@ -1,22 +1,21 @@
 import type { SavedModel } from '@pick-of-the-lot/shared';
 import { find, maker, say, send } from './page.ts';
 import { mustHavesPart, type MustHavesSaving } from './popup-must-haves.ts';
-import type { Drafts } from './popup-view.ts';
 
 // What is in the open model of the popup's Setup: its must-haves, the fields that give it another make and
 // model, and the question before it's removed. popup.html has it, and it's moved into the open model's row. The
-// buttons of the usual must-haves are in popup-must-haves.ts.
+// buttons of the usual must-haves, and the field for any other, are in popup-must-haves.ts.
 
 const fields = ['make', 'model'] as const;
 
 /** What is half typed is kept under the model's id, so that it never ends up in another model. */
 const draftName = (field: (typeof fields)[number], id: string) => `edit-${field}:${id}`;
 
-const draftOfAModel = /^edit-(?:make|model):(.*)$/s;
+/** The names of what is half typed in the open model, each with the model's id. */
+const draftOfAModel = /^(?:edit-make|edit-model|own-name):(.*)$/s;
 
 /** What the Models part does for its open one. */
 export interface ModelsPart extends MustHavesSaving {
-  drafts: Drafts;
   /** The saved model with this id, as it was last read. */
   byId(id: string): SavedModel | undefined;
   /** Does one change at a time, after the presses on must-haves before it. */
@@ -45,7 +44,7 @@ export function openModelPart(page: Document, models: ModelsPart) {
   const model = find<HTMLInputElement>(page, '#edit-model');
   const cancelButton = find<HTMLButtonElement>(page, '#edit-cancel');
   const inputs = { make, model };
-  const usual = mustHavesPart(page, models);
+  const adding = mustHavesPart(page, models);
 
   /** The open model. */
   let shown: SavedModel | undefined;
@@ -94,7 +93,7 @@ export function openModelPart(page: Document, models: ModelsPart) {
     }
     shown = saved;
     panel.hidden = !saved;
-    usual.show(saved);
+    adding.show(saved);
     if (!saved) return;
     const name = `${saved.make} ${saved.model}`;
     mustHaves.replaceChildren(mustHavesOf(saved));

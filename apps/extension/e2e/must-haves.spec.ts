@@ -144,20 +144,75 @@ test('sets the must-haves of a model by keyboard, and keeps them @smoke', async 
   await expect(button('Must-haves of BMW X5')).toBeFocused();
 });
 
-test('takes no more than 20 must-haves, and says so', async ({ extension }) => {
-  const settings = await openStored(extension, 19);
-  const { region, form, name, status, button } = parts(settings);
-  await name.fill('Tow bar');
-  await name.press('Enter');
-  await expect(status).toHaveText('Added Tow bar.');
-  await expect(form).toBeHidden();
-  await expect(
-    region.getByText('BMW X5 has 20 must-haves. Remove one to add another.'),
-  ).toBeVisible();
-  await expect(button('Edit Tow bar')).toBeFocused();
+/** The popup's Setup with these must-haves stored for a BMW X5, and it open. */
+async function openInPopup(extension: Extension, names: string[]): Promise<Page> {
+  const popup = await extension.open('popup.html');
+  await popup.evaluate(
+    (mustHaves) =>
+      chrome.storage.local.set({
+        models: [{ id: 'seeded', make: 'BMW', model: 'X5', mustHaves }],
+      }),
+    names.map((name) => ({ name, wordings: [name] })),
+  );
+  await popup.getByRole('button', { name: 'Setup' }).click();
+  await popup.getByRole('button', { name: 'BMW X5', exact: true }).click();
+  return popup;
+}
 
-  await button('Remove Tow bar').click();
-  await expect(form).toBeVisible();
+function popupParts(popup: Page) {
+  const usual = popup.getByRole('group', { name: 'Usual must-haves' });
+  const form = popup.getByRole('form', { name: 'Add a must-have' });
+  return {
+    usual: (name: string) => usual.getByRole('button', { name, exact: true }),
+    field: form.getByRole('textbox', { name: 'Other must-have' }),
+    add: form.getByRole('button', { name: 'Add must-have' }),
+    listed: popup.getByRole('list', { name: 'Must-haves of BMW X5' }).getByRole('listitem'),
+    status: popup.getByRole('status').filter({ hasText: /^(Added|Not saved)/ }),
+    full: popup.getByText('BMW X5 has 20 must-haves. Remove one to add another.'),
+  };
+}
+
+const options = (count: number) => Array.from({ length: count }, (_, n) => `Option ${n}`);
+
+test('takes no more than 20 must-haves, and says so', async ({ extension }) => {
+  const popup = await openInPopup(extension, ['Tow bar', ...options(18)]);
+  const { usual, field, add, listed, status, full } = popupParts(popup);
+  await field.fill('Massage seats');
+  await field.press('Enter');
+  await expect(status).toHaveText('Added Massage seats.');
+  await expect(listed).toHaveCount(20);
+  await expect(field).toBeDisabled();
+  await expect(add).toBeDisabled();
+  await expect(usual('Keyless entry')).toBeDisabled();
+  await expect(full).toBeVisible();
+  await expect(full).toBeFocused();
+
+  await usual('Tow bar').click();
+  await expect(field).toBeEnabled();
+  await expect(usual('Keyless entry')).toBeEnabled();
+  await expect(full).toBeHidden();
+});
+
+test('adds any other must-have by its name, and brings back what was half typed', async ({
+  extension,
+}) => {
+  const popup = await openInPopup(extension, []);
+  const { field, listed, status } = popupParts(popup);
+  await field.pressSequentially('Massage se');
+  // Kept as it's typed, since the browser closes a popup without a warning.
+  await popup.reload();
+  await expect(field).toHaveValue('Massage se');
+  await field.press('End');
+  await field.pressSequentially('ats');
+  await field.press('Enter');
+  await expect(status).toHaveText('Added Massage seats.');
+  await expect(listed).toHaveText(['Massage seats']);
+  await expect(field).toHaveValue('');
+  await expect(field).toBeFocused();
+
+  await popup.reload();
+  await expect(listed).toHaveText(['Massage seats']);
+  await expect(field).toHaveValue('');
 });
 
 test('takes no more than 10 wordings, and says why', async ({ extension }) => {

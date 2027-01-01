@@ -548,8 +548,13 @@ main {
   visibility: visible;
 }
 
+#own-full,
 #usual-status {
   font-weight: 700;
+}
+
+#own-name:disabled {
+  opacity: 0.6;
 }
 
 #remove-ask {
@@ -560,9 +565,10 @@ main {
   font-weight: 700;
 }
 
-/* The make and model fields, laid out as the panel is. */
+/* The make and model fields, and the must-have's name, laid out as the panel is. */
 #model-form,
-#edit-form {
+#edit-form,
+#own-form {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
