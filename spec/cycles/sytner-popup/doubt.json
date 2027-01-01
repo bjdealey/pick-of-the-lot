@@ -1,0 +1,56 @@
+[
+  {
+    "id": "D1",
+    "severity": "blocking",
+    "problem": "car-page-seen with again answered from storage whatever the page said, so a note asking for a reload turned into \"0 options read\".",
+    "resolution": "Fixed in spec/interfaces.md: only car and gone use the stored car. The others answer as the first time and write nothing."
+  },
+  {
+    "id": "D2",
+    "severity": "major",
+    "problem": "Contracts that 0.1.0 ships were missing: again on cards-seen, the failed error, labelsSince, notUsed and three messages.",
+    "resolution": "Fixed: added to spec/interfaces.md, and the messages to the screens in spec/SPEC.md."
+  },
+  {
+    "id": "D3",
+    "severity": "major",
+    "problem": "A fixed popup width and a layout for 200% zoom pulled against each other, and no check could show it.",
+    "resolution": "Fixed: tried in a real popup in Chromium 161. The width is fixed, the narrow layout is for 300 to 700 pixels, one flow opens the real popup, and the owner tries 200% by hand."
+  },
+  {
+    "id": "D4",
+    "severity": "major",
+    "problem": "The comparison marked a best price by a number that it did not show.",
+    "resolution": "Fixed in S8: the whole percentage is shown and compared, and miles a year are compared as shown."
+  },
+  {
+    "id": "D5",
+    "severity": "major",
+    "problem": "Nothing said what fast presses on must-haves do, so one could undo or lose another.",
+    "resolution": "Fixed in S2: saved one after another, and none is dropped."
+  },
+  {
+    "id": "D6",
+    "severity": "minor",
+    "problem": "Half-typed text could be restored into a closed section.",
+    "resolution": "Fixed in \"The popup\": a section with kept text is opened."
+  },
+  {
+    "id": "D7",
+    "severity": "minor",
+    "problem": "Two tones for the score and for an unread car, and a car without a score could be the first column.",
+    "resolution": "Fixed in S5 and S8."
+  },
+  {
+    "id": "D8",
+    "severity": "minor",
+    "problem": "The dark main button had under 3:1 at its edge.",
+    "resolution": "Fixed in \"How it looks\": a line in the link colour."
+  },
+  {
+    "id": "D9",
+    "severity": "minor",
+    "problem": "Asking for Inter on Sytner's pages could make the browser fetch the site's font.",
+    "resolution": "Fixed in \"How it looks\": Arial on Sytner's pages."
+  }
+]

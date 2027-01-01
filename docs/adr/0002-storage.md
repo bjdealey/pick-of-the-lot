@@ -40,3 +40,8 @@ extension is disabled, reloaded or updated, and when the browser restarts, so re
 ([Chrome's storage reference](https://developer.chrome.com/docs/extensions/reference/api/storage#storage_areas)).
 The list only stops cards that a tab sends again: a card on a newly loaded page is stored as any other, until the car's
 page is next opened.
+
+## 2027-01-01: the popup writes `popupView`
+
+Where the user was in the popup is under `popupView` in `chrome.storage.session`, and the popup writes it, not the worker.
+[0007](0007-toolbar-popup.md) has the reason.
