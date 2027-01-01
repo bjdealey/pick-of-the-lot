@@ -28,14 +28,17 @@ export function priceReason(price: Judgement['price']): string {
   return `About £${inFigures(Math.abs(price.pounds))} ${than} than ${cars}`;
 }
 
+export const notListedReason = (name: string) => `Not listed, worth checking: ${name}`;
+
+/** For a car whose page hasn't been read, so that none of its must-haves can be judged. */
+export const unreadReason = 'Options not read yet. Open the car to check.';
+
 /** One line for each must-have not listed, and one line for all that aren't read yet. */
 function unjudgedReasons(mustHaves: Judgement['mustHaves']): string[] {
   const reasons = mustHaves
     .filter(({ state }) => state === 'not-listed')
-    .map(({ name }) => `Not listed, worth checking: ${name}`);
-  if (mustHaves.some(({ state }) => state === 'unread')) {
-    reasons.push('Options not read yet. Open the car to check.');
-  }
+    .map(({ name }) => notListedReason(name));
+  if (mustHaves.some(({ state }) => state === 'unread')) reasons.push(unreadReason);
   return reasons;
 }
 

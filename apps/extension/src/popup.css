@@ -290,6 +290,33 @@ main {
   font-weight: 700;
 }
 
+/* Opens the row, and stays under the score. What it opens is beside it, or under the notes. */
+.details-button {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.details {
+  display: flex;
+  grid-column: 2 / -1;
+  flex-direction: column;
+  gap: calc(2 * var(--step));
+}
+
+.details ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* An open row is on the surface colour, which reaches a little past it on both sides without moving anything. */
+#cars > li:has([aria-expanded='true']) {
+  background: var(--surface);
+  box-shadow:
+    calc(-2 * var(--step)) 0 0 var(--surface),
+    calc(2 * var(--step)) 0 0 var(--surface);
+}
+
 /* Zoomed, there's no room for columns, so the facts of a row stack. Under 300 they don't, as above. */
 @media (min-width: 300px) and (max-width: 700px) {
   #cars article {
@@ -299,6 +326,12 @@ main {
   .notes {
     grid-column: auto;
     flex-direction: column;
+  }
+
+  .details-button,
+  .details {
+    grid-column: auto;
+    grid-row: auto;
   }
 }
 

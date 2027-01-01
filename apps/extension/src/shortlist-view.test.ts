@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { rankCars, type Car, type SavedModel } from '@pick-of-the-lot/shared';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { openPopup } from './popup-screens.ts';
 import { setUp as setUpRows } from './popup-shortlist.ts';
 import { setUp } from './shortlist-view.ts';
 
@@ -15,6 +16,9 @@ vi.mock('@pick-of-the-lot/shared', async (original) => {
 /** What is in storage. The page only reads it. */
 let stored: Record<string, unknown> = {};
 const get = vi.fn();
+/** What the popup keeps of where it was left, until the browser closes. */
+let kept: Record<string, unknown> = {};
+const keptWrite = vi.fn();
 const openOptionsPage = vi.fn();
 const sendMessage = vi.fn();
 let changed: (changes: Record<string, unknown>, area: string) => void;
@@ -36,11 +40,16 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'], now });
   stored = {};
   get.mockImplementation(async () => structuredClone(stored));
+  kept = {};
+  keptWrite.mockImplementation(async (items: Record<string, unknown>) => {
+    Object.assign(kept, structuredClone(items));
+  });
   openOptionsPage.mockResolvedValue(undefined);
   sendMessage.mockResolvedValue({ ok: true, value: null });
   vi.stubGlobal('chrome', {
     storage: {
       local: { get },
+      session: { get: async () => structuredClone(kept), set: keptWrite },
       onChanged: { addListener: (listener: typeof changed) => (changed = listener) },
     },
     runtime: { openOptionsPage, sendMessage },
@@ -104,11 +113,22 @@ const texts = (within: Element, selector: string) =>
 const reasons = (article: Element) => texts(article, 'ul[aria-label="Reasons"] li');
 const score = (article: Element) => article.querySelector('.score')?.textContent;
 
-/** Fills in the popup's Shortlist, in place of the old page. */
+/** Opens the popup as it was left, and fills in its Shortlist, in place of the old page. */
 async function openShortlist(): Promise<void> {
   document.body.innerHTML = bodyOf(popupHtml);
-  await setUpRows(document);
+  await setUpRows(document, await openPopup(document));
 }
+
+/** The button that opens a row of the popup for all that is known of its car. */
+const detailsButton = (article: Element) =>
+  article.querySelector<HTMLButtonElement>('button[data-action="details"]')!;
+
+/** Opens the row of each of these articles. */
+const openRows = (...rows: Element[]) => rows.forEach((row) => detailsButton(row).click());
+
+/** What an open row says of each must-have, and of when the car was last seen. */
+const mustHaveLines = (article: Element) => texts(article, 'ul[aria-label="Must-haves"] li');
+const lastSeen = (article: Element) => article.querySelector('.last-seen')?.textContent;
 
 /** What a row of the popup says, by what it's about. */
 function says(article: Element) {
@@ -171,6 +191,14 @@ test("shows each car's facts, rounded score and verdicts", async () => {
     ['bad', true],
     ['neutral', false],
   ]);
+
+  openRows(shown!);
+  expect(reasons(shown!)).toEqual([
+    'About 19,000 miles a year: heavy',
+    'Too few similar cars to compare (0 seen)',
+  ]);
+  expect(mustHaveLines(shown!)).toEqual([]);
+  expect(lastSeen(shown!)).toBe('Last seen: 29 December 2026');
 });
 
 test("says what isn't listed, and what can't be judged", async () => {
@@ -197,6 +225,16 @@ test("says what isn't listed, and what can't be judged", async () => {
     ['neutral', false],
     ['caution', true],
   ]);
+
+  openRows(shown!);
+  expect(reasons(shown!)).toEqual([
+    'Mileage not listed',
+    "Can't be compared without its mileage and age",
+  ]);
+  expect(shown!.querySelector('.unread')?.textContent).toBe(
+    'Options not read yet. Open the car to check.',
+  );
+  expect(mustHaveLines(shown!)).toEqual(['Not read yet: Tow bar']);
 });
 
 test('lists the cars of all saved models, best first', async () => {
@@ -231,6 +269,8 @@ test('compares the price with stored cars that are not listed, such as removed o
   await openShortlist();
 
   expect(says(articles()[0]!).priceVerdict).toBe('Fair price');
+  openRows(articles()[0]!);
+  expect(reasons(articles()[0]!)).toContain('Priced like 5 similar cars');
 });
 
 test('narrows the list to one model, and back to all', async () => {
@@ -495,18 +535,21 @@ test('shows the hidden cars, each with what it lacks, and hides them again', asy
 
 test('never hides a car with a thin list or one that is not read', async () => {
   store([car(1, { options: ['Heated seats'] }), car(2, { options: null, price: 41_000 })], [picky]);
-  await setUp(document);
+  await openShortlist();
 
   const [thin, unread] = articles();
   expect(titles()).toEqual(['BMW X5 ESTATE Car 1', 'BMW X5 ESTATE Car 2']);
-  expect(reasons(thin!)).toEqual(
-    expect.arrayContaining([
-      'Not listed, worth checking: Panoramic roof',
-      'Not listed, worth checking: Tow bar',
-    ]),
+  openRows(thin!, unread!);
+  expect(mustHaveLines(thin!)).toEqual([
+    'Not listed, worth checking: Panoramic roof',
+    'Not listed, worth checking: Tow bar',
+  ]);
+  expect(thin!.querySelector('.unread')).toBeNull();
+  expect(unread!.querySelector('.unread')?.textContent).toBe(
+    'Options not read yet. Open the car to check.',
   );
-  expect(reasons(unread!)).toContain('Options not read yet. Open the car to check.');
-  expect(hiddenButton().hidden).toBe(true);
+  expect(mustHaveLines(unread!)).toEqual(['Not read yet: Panoramic roof', 'Not read yet: Tow bar']);
+  expect(articles().map(score)).not.toContain('No score');
 });
 
 test('counts the hidden cars of the chosen model, with no button when there are none', async () => {
@@ -920,4 +963,100 @@ test('moves the focus to the removed cars button when the focused car is removed
   changed({ cars: {} }, 'local');
   await vi.waitFor(() => expect(removedButton().hidden).toBe(false));
   expect(document.activeElement).toBe(removedButton());
+});
+
+const expanded = () => articles().map((each) => detailsButton(each).getAttribute('aria-expanded'));
+
+test('has a Details button on each row, named after its car, with the row closed', async () => {
+  store([car(1), car(2, { mileage: 60_000 })]);
+  await openShortlist();
+
+  const button = detailsButton(articles()[0]!);
+  expect(button.textContent).toBe('Details');
+  expect(button.getAttribute('aria-label')).toBe('Details of BMW X5 ESTATE Car 1');
+  expect(button.type).toBe('button');
+  expect(expanded()).toEqual(['false', 'false']);
+  expect(byId('cars').querySelector('.details')).toBeNull();
+});
+
+test('opens more than one row, says so to a screen reader, and closes each again', async () => {
+  store([car(1), car(2, { mileage: 60_000 })]);
+  await openShortlist();
+  const [first, second] = articles();
+
+  openRows(first!, second!);
+  expect(expanded()).toEqual(['true', 'true']);
+  for (const article of articles()) {
+    const panel = article.querySelector('.details')!;
+    expect(detailsButton(article).getAttribute('aria-controls')).toBe(panel.id);
+  }
+
+  openRows(first!);
+  expect(expanded()).toEqual(['false', 'true']);
+  expect(first!.querySelector('.details')).toBeNull();
+  expect(detailsButton(first!).hasAttribute('aria-controls')).toBe(false);
+  expect(second!.querySelector('.details')).not.toBeNull();
+});
+
+test('says what is known of each must-have, also of a car that lacks one', async () => {
+  const wanting = { ...x5, mustHaves: wants('<b>Tow bar</b>', 'Panoramic roof') };
+  store([car(1, { options: fullList('Panoramic roof') })], [wanting]);
+  await openShortlist();
+
+  openRows(articles()[0]!);
+  expect(mustHaveLines(articles()[0]!)).toEqual([
+    'Missing: <b>Tow bar</b>',
+    'Listed: Panoramic roof',
+  ]);
+  expect(byId('cars').querySelector('b')).toBeNull();
+});
+
+test('keeps which cars are open, and opens them again as the popup opens', async () => {
+  store([car(1), car(2, { mileage: 50_000 }), car(3, { mileage: 60_000 })]);
+  await openShortlist();
+  const [first, second, third] = articles();
+  openRows(first!, third!, second!, second!);
+  expect(kept.popupView).toMatchObject({ openCars: [idOf(1), idOf(3)] });
+
+  await openShortlist();
+
+  expect(expanded()).toEqual(['true', 'false', 'true']);
+  expect(reasons(articles()[2]!)).toContain('About 24,000 miles a year: heavy');
+});
+
+test('leaves out an open car that has gone, without a message', async () => {
+  store([car(1), car(2, { mileage: 60_000 })]);
+  await openShortlist();
+  openRows(...articles());
+
+  store([car(1, { goneAt: now }), car(2, { mileage: 60_000 })]);
+  await openShortlist();
+
+  expect(expanded()).toEqual(['true']);
+  expect(kept.popupView).toMatchObject({ openCars: [idOf(2)] });
+  expect(status()).toBe('');
+});
+
+test("doesn't forget the open cars when they can't be read", async () => {
+  store([car(1)]);
+  await openShortlist();
+  openRows(articles()[0]!);
+
+  get.mockRejectedValue(new Error('broken'));
+  await openShortlist();
+
+  expect(kept.popupView).toMatchObject({ openCars: [idOf(1)] });
+});
+
+test('keeps a row open, and the focus on its button, when the list is made again', async () => {
+  store([car(1), car(2, { mileage: 60_000 })]);
+  await openShortlist();
+  openRows(articles()[1]!);
+  detailsButton(articles()[1]!).focus();
+
+  store([car(1), car(2, { mileage: 60_000, lastSeenAt: now - day })]);
+  changed({ cars: {} }, 'local');
+  await vi.waitFor(() => expect(lastSeen(articles()[1]!)).toBe('Last seen: 30 December 2026'));
+  expect(expanded()).toEqual(['false', 'true']);
+  expect(document.activeElement).toBe(detailsButton(articles()[1]!));
 });
