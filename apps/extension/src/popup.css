@@ -1,0 +1,255 @@
+/* The popup's look, from "How it looks" in the spec. It loads no font or picture. */
+
+/* ----- Colours ----- */
+
+:root {
+  color-scheme: light dark;
+  --header: #001a33;
+  --header-ink: #ffffff;
+  --page: #ffffff;
+  --surface: #f2f5f8;
+  --ink: #000d19;
+  --muted: #4a5a6a;
+  --line: #bfccd9;
+  --control: #6b7b8c;
+  --action: #006b99;
+  --action-ink: #ffffff;
+  --link: #006b99;
+  --good-fill: #e3f5ea;
+  --good-ink: #0b5a2f;
+  --caution-fill: #fff2d6;
+  --caution-ink: #7a4a00;
+  --bad-fill: #fde7e7;
+  --bad-ink: #9c1c1c;
+  --neutral-fill: #e9eef3;
+  --neutral-ink: #33414f;
+
+  /* ----- Shapes: corners, the full rounding of a score or a verdict, and the step of each space ----- */
+
+  --corner: 4px;
+  --round: 999px;
+  --step: 4px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #00101f;
+    --surface: #0a2036;
+    --ink: #f2f6fa;
+    --muted: #b3c2d1;
+    --line: #2f4a63;
+    --control: #7f96ab;
+    --link: #66c7f0;
+    --good-fill: #0f3a24;
+    --good-ink: #a6e8c0;
+    --caution-fill: #43300a;
+    --caution-ink: #ffd98a;
+    --bad-fill: #4a1a1a;
+    --bad-ink: #ffc2c2;
+    --neutral-fill: #1b3249;
+    --neutral-ink: #d5e0ea;
+  }
+}
+
+/* ----- The size ----- */
+
+/* The browser makes the popup as large as this asks, in fixed pixels: a size taken from the window collapses
+   it. What is seen is in body, which keeps to what the browser gives, so that this itself never scrolls. */
+html {
+  width: 760px;
+  height: 560px;
+  overflow: hidden;
+  /* Given less height than this, the popup would else be made wider, for a scrollbar that isn't there. */
+  scrollbar-width: none;
+  background: var(--page);
+}
+
+/* A zoomed popup gets less than it asks for. Under 300 one that is just opening keeps the wide layout. */
+@media (min-width: 300px) and (max-width: 700px) {
+  html {
+    width: 100vw;
+  }
+}
+
+/* In a tab this is centred, and as high as the window. */
+body {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: 760px;
+  margin: 0 auto;
+  background: var(--page);
+  color: var(--ink);
+  font:
+    400 14px/1.5 Inter,
+    Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+/* ----- Type ----- */
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 700;
+}
+
+h1 {
+  font-size: 16px;
+}
+
+h2 {
+  font-size: 18px;
+}
+
+h3 {
+  font-size: 14px;
+}
+
+a {
+  color: var(--link);
+}
+
+/* ----- Buttons ----- */
+
+button {
+  min-height: 32px;
+  padding: var(--step) calc(3 * var(--step));
+  border: 1px solid var(--control);
+  border-radius: var(--corner);
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* The main one in each form or bar. */
+button.primary {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--action-ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  button.primary {
+    border-color: var(--link);
+  }
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* ----- Fields ----- */
+
+input:not([type='checkbox']),
+select,
+textarea {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 32px;
+  padding: var(--step) calc(2 * var(--step));
+  border: 1px solid var(--control);
+  border-radius: var(--corner);
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+}
+
+input[type='checkbox'] {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--action);
+}
+
+/* ----- Focus ----- */
+
+:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+/* ----- Movement ----- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ----- The header, and the screen under it ----- */
+
+[hidden] {
+  display: none !important;
+}
+
+header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(2 * var(--step));
+  padding: calc(2 * var(--step)) calc(4 * var(--step));
+  border-bottom: 1px solid var(--line);
+  background: var(--header);
+  color: var(--header-ink);
+}
+
+nav {
+  display: flex;
+  gap: calc(2 * var(--step));
+}
+
+header button {
+  background: var(--header);
+  color: var(--header-ink);
+}
+
+/* The screen that is open: filled, and underlined, so that it isn't a matter of colour. */
+header button[aria-current] {
+  border-color: var(--header-ink);
+  background: var(--header-ink);
+  color: var(--header);
+  text-decoration: underline;
+  text-underline-offset: var(--step);
+}
+
+header :focus-visible {
+  outline-color: var(--header-ink);
+}
+
+/* Only this scrolls. */
+main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* ----- The shortlist ----- */
+
+#shortlist {
+  padding: calc(4 * var(--step));
+}
+
+/* ----- The comparison ----- */
+
+#compare {
+  padding: calc(4 * var(--step));
+}
+
+/* ----- Setup ----- */
+
+#setup {
+  padding: calc(4 * var(--step));
+}
