@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, test } from 'vitest';
 import type { Tone } from '@pick-of-the-lot/shared';
-import { colours, font, labelStyles, shapes, toneColours, toneLabel } from './looks.ts';
+import { colours, font, labelStyles, scoreLabel, shapes, toneColours, toneLabel } from './looks.ts';
 
 const tones: Tone[] = ['good', 'caution', 'bad', 'neutral'];
 const markOf = (label: Element) => label.querySelector('svg');
@@ -61,6 +61,16 @@ test('gives each tone with a mark a mark of its own, and neutral none', () => {
       ?.getAttribute('d');
   expect(new Set([drawn('good'), drawn('caution'), drawn('bad')]).size).toBe(3);
   expect(markOf(toneLabel(document, 'Made up', 'neutral'))).toBeNull();
+});
+
+test('says what a score is out of to a screen reader only', () => {
+  const label = scoreLabel(document, 92, 'good');
+  expect(label.dataset.tone).toBe('good');
+  expect(label.textContent).toBe('Score 92 out of 100');
+  const heard = label.querySelector('.heard')!;
+  expect(heard.textContent).toBe(' out of 100');
+  expect(heard.getAttribute('aria-hidden')).toBeNull();
+  expect(labelStyles).toMatch(/\.heard \{[^}]*position: absolute;[^}]*clip-path: inset\(50%\);/);
 });
 
 test.each(tones)('styles a %s label with its fill and ink', (tone) => {

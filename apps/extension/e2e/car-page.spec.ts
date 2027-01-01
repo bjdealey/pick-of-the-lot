@@ -9,6 +9,12 @@ const car = new URL(`vehicle-details/${id}`, address).href;
 const noteIn = (page: Page) => page.getByRole('region', { name: 'Pick of the Lot' });
 const closeIn = (page: Page) =>
   noteIn(page).getByRole('button', { name: 'Close the Pick of the Lot note' });
+/** The score and the three verdicts on the note, and what it says was read. */
+const verdictsIn = (page: Page) => noteIn(page).getByRole('status').getByRole('listitem');
+const readIn = (page: Page) => noteIn(page).getByRole('status').getByRole('paragraph');
+
+/** The verdicts on the sample car of a model with no must-haves: it is the only car stored. */
+const noMustHaves = ['Score 90 out of 100', 'Not compared', 'Normal miles', 'None set'];
 
 /** Follows a model in Settings, with these must-haves. */
 async function follow(
@@ -82,9 +88,17 @@ test('notes what was read on the page of a car of a saved model, and stores it @
 
   await follow(extension, 'BMW', 'X5', ['Panoramic roof', 'Tow bar']);
   await page.reload();
-  await expect(noteIn(page).getByRole('status')).toHaveText(
-    '16 options read. Missing: Panoramic roof.',
-  );
+  await expect(readIn(page)).toHaveText('16 options read. Missing: Panoramic roof.');
+  await expect(verdictsIn(page)).toHaveText([
+    'No score',
+    'Not compared',
+    'Normal miles',
+    'Missing: Panoramic roof',
+  ]);
+  // Each has the fill of its tone: neutral for no score, good for normal miles, bad for one that is missing.
+  await expect(verdictsIn(page).nth(0)).toHaveCSS('background-color', 'rgb(233, 238, 243)');
+  await expect(verdictsIn(page).nth(2)).toHaveCSS('background-color', 'rgb(227, 245, 234)');
+  await expect(verdictsIn(page).nth(3)).toHaveCSS('background-color', 'rgb(253, 231, 231)');
   expect(await coversControls(page)).toBe(false);
 
   const cars = (await stored(extension, 'cars')) as Record<string, { options: string[] }>;
@@ -118,7 +132,8 @@ test('says when a car has gone, and when its details could not be read', async (
   await follow(extension, 'BMW', 'X5');
   await sample(car, 'car');
   await page.goto(car);
-  await expect(noteIn(page).getByRole('status')).toHaveText('16 options read.');
+  await expect(readIn(page)).toHaveText('16 options read.');
+  await expect(verdictsIn(page)).toHaveText(noMustHaves);
 
   await sample(car, 'car-gone');
   await page.reload();
@@ -140,7 +155,7 @@ test("says when what a car page says couldn't be saved, here and on the shortlis
   await follow(extension, 'BMW', 'X5');
   await sample(car, 'car');
   await page.goto(car);
-  await expect(noteIn(page).getByRole('status')).toHaveText('16 options read.');
+  await expect(readIn(page)).toHaveText('16 options read.');
 
   // From here the worker can't write the cars, until it is started again.
   await extension.context.serviceWorkers()[0]!.evaluate(() => {
@@ -189,5 +204,6 @@ test('says in plain words when something else went wrong with a car page', async
 
   await extension.restart();
   await page.reload();
-  await expect(noteIn(page).getByRole('status')).toHaveText('16 options read.');
+  await expect(readIn(page)).toHaveText('16 options read.');
+  await expect(verdictsIn(page)).toHaveText(noMustHaves);
 });

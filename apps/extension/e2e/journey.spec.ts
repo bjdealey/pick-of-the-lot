@@ -91,26 +91,34 @@ test('ranks the cars of one search and three car pages, with reasons @smoke', as
   // A card has its labels once it is stored.
   await expect(page.getByRole('list', { name: 'Pick of the Lot' })).toHaveCount(8);
 
+  // The note of each scores its car as the shortlist below does.
   const pages = [
-    { url: carPage(1), file: 'journey-car-full', note: '17 options read.' },
+    {
+      url: carPage(1),
+      file: 'journey-car-full',
+      verdicts: ['Score 98 out of 100', 'Good price', 'Normal miles', 'Listed'],
+      read: '17 options read.',
+    },
     {
       url: carPage(2),
       file: 'journey-car-lacking',
-      note: '16 options read. Missing: Panoramic roof.',
+      verdicts: ['No score', 'Fair price', 'Normal miles', 'Missing: Panoramic roof'],
+      read: '16 options read. Missing: Panoramic roof.',
     },
     {
       url: carPage(3),
       file: 'journey-car-thin',
-      note: '6 options read. Not listed, worth checking: Panoramic roof.',
+      verdicts: ['Score 85 out of 100', 'Fair price', 'Normal miles', 'Not listed: Panoramic roof'],
+      read: '6 options read. Not listed, worth checking: Panoramic roof.',
     },
   ];
-  for (const { url, file, note } of pages) {
+  for (const { url, file, verdicts, read } of pages) {
     await sample(url, file);
     await page.goto(url);
     // The note comes once the car is stored.
-    await expect(
-      page.getByRole('region', { name: 'Pick of the Lot' }).getByRole('status'),
-    ).toHaveText(note);
+    const note = page.getByRole('region', { name: 'Pick of the Lot' }).getByRole('status');
+    await expect(note.getByRole('paragraph')).toHaveText(read);
+    await expect(note.getByRole('listitem')).toHaveText(verdicts);
   }
 
   // A fixed clock, since a car's miles a year fall as it ages. The cars were seen after that time, by the real clock,
