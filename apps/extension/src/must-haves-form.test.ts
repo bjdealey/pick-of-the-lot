@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { MustHave, SavedModel } from '@pick-of-the-lot/shared';
+import { starterNames, type MustHave, type SavedModel } from '@pick-of-the-lot/shared';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { onMessage } from './messages.ts';
 import { setUp as setUpModels } from './models-form.ts';
 import { setUp as setUpMustHaves } from './must-haves-form.ts';
+import { setUp as setUpPopup } from './popup-models.ts';
+import { showScreen } from './popup-screens.ts';
+import { draftsOf, keeperOf, parsePopupView } from './popup-view.ts';
 
 /** What is in storage. The real worker writes it, and the page reads it. */
 let stored: Record<string, unknown> = {};
@@ -23,6 +26,10 @@ const worker = (message: unknown) =>
   });
 
 const html = readFileSync(join(import.meta.dirname, 'settings.html'), 'utf8');
+const popupHtml = readFileSync(join(import.meta.dirname, 'popup.html'), 'utf8');
+
+const bodyOf = (source: string) =>
+  new DOMParser().parseFromString(source, 'text/html').body.innerHTML;
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -42,7 +49,7 @@ beforeEach(() => {
     },
     runtime: { id: 'abc', getURL: (path: string) => own + path, sendMessage },
   });
-  document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
+  document.body.innerHTML = bodyOf(html);
 });
 
 const towBar: MustHave = { name: 'Tow bar', wordings: ['Tow bar', 'towbar'] };
@@ -112,7 +119,70 @@ async function open(models: SavedModel[] = [x5], name = 'BMW X5'): Promise<void>
   await vi.waitFor(() => expect(heading().textContent).toBe(`Must-haves of ${name}`));
 }
 
+const failures = [
+  ["answers 'storage'", () => sendMessage.mockResolvedValue({ ok: false, error: 'storage' })],
+  ["can't be reached", () => sendMessage.mockRejectedValue(new Error('gone'))],
+  ["can't write", () => set.mockRejectedValue(new Error('full'))],
+] as const;
+
 const changed = (area = 'local') => listeners.forEach((listener) => listener({ models: {} }, area));
+
+// The popup, whose open model has a button for each of the usual must-haves.
+
+/** The saved model's own button, which opens it. */
+function modelButton(name: string): HTMLButtonElement {
+  const found = [...byId('models').querySelectorAll<HTMLButtonElement>('li > button')].find(
+    (each) => each.textContent === name,
+  );
+  if (!found) throw new Error(`there is no model ${name}`);
+  return found;
+}
+
+/** The popup's Setup with these models, and one of them open. */
+async function openInPopup(models: SavedModel[] = [x5], name = 'BMW X5'): Promise<void> {
+  stored = { models };
+  document.body.innerHTML = bodyOf(popupHtml);
+  showScreen(document, 'setup');
+  const view = parsePopupView(undefined);
+  const keep = keeperOf(view);
+  await setUpPopup(document, { view, keep, drafts: draftsOf(view, keep) });
+  modelButton(name).click();
+}
+
+const usualButtons = () => [...byId('usual').querySelectorAll('button')];
+
+function usual(name: string): HTMLButtonElement {
+  const found = usualButtons().find((each) => each.textContent === name);
+  if (!found) throw new Error(`there is no button ${name}`);
+  return found;
+}
+
+const pressed = () =>
+  usualButtons()
+    .filter((each) => each.getAttribute('aria-pressed') === 'true')
+    .map((each) => each.textContent);
+const usualStatus = () => byId('usual-status').textContent;
+/** The names that the open model lists. */
+const listed = () =>
+  [...byId('open-must-haves').querySelectorAll('li')].map((each) => each.textContent);
+const savedNames = () => saved().map(({ name }) => name);
+/** Every press that was made has had its turn. */
+const settled = (count: number) =>
+  vi.waitFor(() => {
+    expect(sendMessage).toHaveBeenCalledTimes(count);
+    expect(listed()).toEqual(savedNames());
+  });
+
+/** Holds every write back until it's let go. */
+function holdWrites(): () => void {
+  let letGo = () => {};
+  const held = new Promise<void>((done) => (letGo = done));
+  set.mockImplementation(async (items: Record<string, unknown>) => {
+    await held;
+    stored = { ...stored, ...structuredClone(items) };
+  });
+  return letGo;
+}
 
 test("shows no must-haves until a model's are asked for", async () => {
   stored = { models: [x5] };
@@ -143,21 +213,25 @@ test("lists the model's must-haves, each with its wordings and buttons that name
 });
 
 test('suggests the names of the starter list', async () => {
-  await open();
-  const options = [...byId('starter-names').querySelectorAll('option')].map((o) => o.value);
-  expect(nameField().getAttribute('list')).toBe('starter-names');
-  expect(options).toHaveLength(9);
-  expect(options).toContain('Panoramic roof');
+  await openInPopup();
+  const group = byId('usual').closest('fieldset')!;
+  expect(group.querySelector('legend')!.textContent).toBe('Usual must-haves');
+  expect(usualButtons()).toHaveLength(9);
+  expect(usualButtons().map((each) => each.textContent)).toEqual(starterNames);
+  expect(usualButtons().map((each) => each.type)).toEqual(Array(9).fill('button'));
+  expect(usualButtons().map((each) => each.getAttribute('aria-pressed'))).toEqual(
+    Array(9).fill('false'),
+  );
 });
 
 test('fills in the other wordings of a starter name, and adds it', async () => {
-  await open();
-  type(nameField(), 'Panoramic roof');
-  expect(wordingsField().value).toBe(
-    'panoramic sunroof\npanoramic glass roof\npanoramic glass sunroof',
-  );
-  submit().click();
-  await says('Added Panoramic roof.');
+  await openInPopup();
+  expect(pressed()).toEqual([]);
+  usual('Panoramic roof').focus();
+  usual('Panoramic roof').click();
+  // Before it's saved.
+  expect(pressed()).toEqual(['Panoramic roof']);
+  await settled(1);
   expect(saved()).toEqual([
     {
       name: 'Panoramic roof',
@@ -169,22 +243,191 @@ test('fills in the other wordings of a starter name, and adds it', async () => {
       ],
     },
   ]);
-  expect(wordingsOf('Panoramic roof')).toEqual(saved()[0]!.wordings);
-  expect(nameField().value).toBe('');
-  expect(wordingsField().value).toBe('');
-  expect(document.activeElement).toBe(nameField());
+  expect(listed()).toEqual(['Panoramic roof']);
+  expect(pressed()).toEqual(['Panoramic roof']);
+  expect(usualStatus()).toBe('');
+  expect(document.activeElement).toBe(usual('Panoramic roof'));
 });
 
 test.each([
   ['Adaptive cruise', ['adaptive cruise control', 'active cruise control', 'distronic']],
-  ['TOW BAR', ['towbar', 'trailer coupling']],
+  ['Tow bar', ['towbar', 'trailer coupling']],
   ['Head-up display', []],
-  ['Massage seats', []],
+  ['Apple CarPlay', []],
 ])('starts %s with itself as the first wording', async (name, others) => {
-  await open();
-  add(`  ${name} `);
-  await says(`Added ${name}.`);
+  await openInPopup();
+  usual(name).click();
+  await settled(1);
   expect(saved()).toEqual([{ name, wordings: [name, ...others] }]);
+});
+
+test('removes a usual must-have when it is pressed again, and leaves the others', async () => {
+  await openInPopup([withMustHaves(massage, towBar)]);
+  expect(pressed()).toEqual(['Tow bar']);
+  usual('Tow bar').click();
+  expect(pressed()).toEqual([]);
+  await settled(1);
+  expect(saved()).toEqual([massage]);
+  expect(listed()).toEqual(['Massage seats']);
+});
+
+test('counts one as pressed by its name, as a wording is compared', async () => {
+  const written = (name: string): MustHave => ({ name, wordings: [name] });
+  await openInPopup([
+    withMustHaves(written('TOW-BAR'), written('  h\u00e9ated   SEATS '), written('Tow bar cover')),
+  ]);
+  expect(pressed()).toEqual(['Heated seats', 'Tow bar']);
+  usual('Tow bar').click();
+  await settled(1);
+  expect(savedNames()).toEqual(['h\u00e9ated   SEATS', 'Tow bar cover']);
+  expect(pressed()).toEqual(['Heated seats']);
+});
+
+test('saves all nine when they are pressed before the first is saved', async () => {
+  await openInPopup();
+  const letGo = holdWrites();
+  usualButtons().forEach((each) => each.click());
+  expect(pressed()).toEqual(starterNames);
+  await vi.waitFor(() => expect(set).toHaveBeenCalledTimes(1));
+  // One at a time: the second waits for the first.
+  expect(sendMessage).toHaveBeenCalledTimes(1);
+  expect(saved()).toEqual([]);
+
+  letGo();
+  await settled(9);
+  expect(savedNames()).toEqual(starterNames);
+  expect(pressed()).toEqual(starterNames);
+});
+
+test('ends as it was when one is pressed twice before it is saved', async () => {
+  await openInPopup();
+  const letGo = holdWrites();
+  usual('Tow bar').click();
+  usual('Tow bar').click();
+  expect(pressed()).toEqual([]);
+  letGo();
+  await settled(2);
+  expect(saved()).toEqual([]);
+  expect(pressed()).toEqual([]);
+});
+
+const unsaved = [
+  ...failures,
+  ["can't read", () => get.mockRejectedValue(new Error('broken'))],
+] as const;
+
+test.each(unsaved)('puts the button back, and says so, when the worker %s', async (_, fail) => {
+  await openInPopup([withMustHaves(massage)]);
+  fail();
+  usual('Tow bar').click();
+  expect(pressed()).toEqual(['Tow bar']);
+  await vi.waitFor(() => expect(usualStatus()).toBe(failed));
+  expect(pressed()).toEqual([]);
+  expect(listed()).toEqual(['Massage seats']);
+});
+
+test('saves the others when one can not be saved', async () => {
+  await openInPopup();
+  sendMessage
+    .mockImplementationOnce(worker)
+    .mockImplementationOnce(async () => ({ ok: false, error: 'storage' }));
+  usualButtons().forEach((each) => each.click());
+  const others = starterNames.filter((name) => name !== starterNames[1]);
+  await vi.waitFor(() => expect(savedNames()).toEqual(others));
+  await vi.waitFor(() => expect(pressed()).toEqual(others));
+  expect(usualStatus()).toBe(failed);
+
+  // It can be pressed again.
+  usual(starterNames[1]!).click();
+  expect(usualStatus()).toBe('');
+  await vi.waitFor(() => expect(savedNames()).toHaveLength(9));
+});
+
+test('says so under the models when the model has been closed', async () => {
+  await openInPopup();
+  sendMessage.mockResolvedValue({ ok: false, error: 'storage' });
+  usual('Tow bar').click();
+  modelButton('BMW X5').click();
+  await vi.waitFor(() => expect(byId('models-status').textContent).toBe(failed));
+});
+
+test('shows each model its own, also while another is being saved', async () => {
+  await openInPopup([x5, a4]);
+  const letGo = holdWrites();
+  usual('Keyless entry').click();
+  modelButton('Audi A4').click();
+  expect(pressed()).toEqual(['Tow bar']);
+  usual('Apple CarPlay').click();
+  letGo();
+  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(listed()).toEqual(['Tow bar', 'Apple CarPlay']));
+  expect(pressed()).toEqual(['Apple CarPlay', 'Tow bar']);
+  modelButton('BMW X5').click();
+  expect(pressed()).toEqual(['Keyless entry']);
+});
+
+test('does not bring back a model that was removed before the press had its turn', async () => {
+  await openInPopup([x5, a4]);
+  const letGo = holdWrites();
+  usual('Tow bar').click();
+  usual('Keyless entry').click();
+  byId('remove-button').click();
+  byId('remove-yes').click();
+  usual('Apple CarPlay').click();
+  letGo();
+  await vi.waitFor(() => expect(byId('models-status').textContent).toBe('Removed BMW X5.'));
+  // The two presses before the removal, and the removal. The one after it has nothing to save.
+  await new Promise((done) => setTimeout(done, 20));
+  expect(sent().map((message) => (message as { type: string }).type)).toEqual([
+    'save-model',
+    'save-model',
+    'remove-model',
+  ]);
+  expect((stored.models as SavedModel[]).map(({ id }) => id)).toEqual(['two']);
+});
+
+test('keeps the presses when the model is given another name before they are saved', async () => {
+  await openInPopup();
+  const letGo = holdWrites();
+  usual('Tow bar').click();
+  usual('Keyless entry').click();
+  byId('edit-button').click();
+  type(byId<HTMLInputElement>('edit-model'), 'X3');
+  byId('edit-save').click();
+  letGo();
+  await vi.waitFor(() => expect(byId('models-status').textContent).toBe('Saved.'));
+  expect((stored.models as SavedModel[])[0]!.model).toBe('X3');
+  expect(savedNames()).toEqual(['Tow bar', 'Keyless entry']);
+});
+
+test('takes no press from a double click that began on something else', async () => {
+  await openInPopup();
+  const click = (name: string, detail: number) =>
+    usual(name).dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+  // The second press of the double click that opened the model.
+  click('Tow bar', 2);
+  expect(pressed()).toEqual([]);
+  // Twice on the same button is two presses.
+  click('Keyless entry', 1);
+  click('Keyless entry', 2);
+  expect(pressed()).toEqual([]);
+  await settled(2);
+});
+
+test('follows what is stored, and leaves the buttons where they are', async () => {
+  await openInPopup();
+  const model = modelButton('BMW X5');
+  usual('Tow bar').focus();
+  usual('Tow bar').click();
+  await settled(1);
+  // The list isn't made again, which would move the open model under a press.
+  expect(modelButton('BMW X5')).toBe(model);
+
+  stored = { models: [withMustHaves(massage)] };
+  changed();
+  await vi.waitFor(() => expect(pressed()).toEqual([]));
+  expect(listed()).toEqual(['Massage seats']);
+  expect(document.activeElement).toBe(usual('Tow bar'));
 });
 
 test('lets the filled wordings be changed before adding', async () => {
@@ -376,12 +619,6 @@ test('still edits a must-have when there are 20, and takes another once one is g
   expect(form().hidden).toBe(false);
   expect(full().hidden).toBe(true);
 });
-
-const failures = [
-  ["answers 'storage'", () => sendMessage.mockResolvedValue({ ok: false, error: 'storage' })],
-  ["can't be reached", () => sendMessage.mockRejectedValue(new Error('gone'))],
-  ["can't write", () => set.mockRejectedValue(new Error('full'))],
-] as const;
 
 test.each(failures)('keeps what was typed when the worker %s', async (_, fail) => {
   fail();

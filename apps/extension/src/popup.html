@@ -55,6 +55,12 @@
           <ul id="models" aria-labelledby="models-heading"></ul>
           <!-- Moved into the open model's row. It waits here, hidden, while no model is open. -->
           <div id="open-model" class="open-model" hidden>
+            <fieldset class="usual">
+              <legend>Usual must-haves</legend>
+              <!-- A button for each, pressed or not, which the script makes. -->
+              <div id="usual" class="buttons"></div>
+            </fieldset>
+            <p id="usual-status" role="status"></p>
             <div id="open-must-haves"></div>
             <p class="buttons" id="model-actions">
               <button type="button" id="edit-button">Edit</button>

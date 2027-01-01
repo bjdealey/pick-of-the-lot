@@ -60,19 +60,44 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
   /** The typed model's id stays until it's saved or cancelled, so that a second try can't add it twice. */
   let newId: string = crypto.randomUUID();
   let busy = false;
+  /** Resolves when the last change asked for is done, and how many aren't. */
+  let turns = Promise.resolve();
+  let left = 0;
+  /** What the list of saved models was last made from. */
+  let listed = '';
 
   const { element, action } = maker(page);
+
+  /**
+   * Runs this after the changes before it, so that none is made on top of what is about to change. With none
+   * before it, it runs at once.
+   */
+  async function inTurn(change: () => Promise<void>): Promise<void> {
+    const before = turns;
+    let end = () => {};
+    turns = new Promise((done) => (end = done));
+    try {
+      if (left++ > 0) await before;
+      await change();
+    } finally {
+      // The next one has its turn however this one ends.
+      left -= 1;
+      end();
+    }
+  }
 
   /** Does one change at a time: a press that comes while something is being saved does nothing. */
   async function alone(change: () => Promise<void>): Promise<void> {
     if (busy) return;
     busy = true;
-    await change();
+    await inTurn(change);
     busy = false;
   }
 
   const openModel = openModelPart(page, {
     drafts,
+    inTurn,
+    byId: (id) => models.find((saved) => saved.id === id),
     alone,
     busy: () => busy,
     tell: (words) => (status.textContent = words),
@@ -116,7 +141,7 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
     button.addEventListener('click', (event) => {
       // The second press of a double click. The list has moved, so it may be on another model.
       if (event.detail > 1) return;
-      void alone(() => add(crypto.randomUUID(), one, [search]));
+      void add(crypto.randomUUID(), one, [search]);
     });
     const item = element('li');
     item.append(button);
@@ -124,7 +149,7 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
   }
 
   function show(): void {
-    // Both lists are made again, so the focus goes back to the same button, or to where it was in the open model.
+    // The lists are made again, so the focus goes back to the same button, or to where it was in the open model.
     const focused = page.activeElement as HTMLElement | null;
     const inPanel = openModel.panel.contains(focused);
     const inLists = list.contains(focused) || offers.contains(focused);
@@ -132,7 +157,10 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
 
     const isFull = models.length >= modelLimits.models;
     const offered = isFull ? [] : matching(seen, models, search.value);
-    list.replaceChildren(...models.map(savedItem));
+    // Made again only when it would differ: moving the open model as a button in it is pressed can lose the press.
+    const from = JSON.stringify([models.map((saved) => [saved.id, nameOf(saved)]), open]);
+    if (from !== listed) list.replaceChildren(...models.map(savedItem));
+    listed = from;
     const opened = models.find((saved) => saved.id === open);
     // With no model open it was left out of the new list.
     if (!opened) list.after(openModel.panel);
@@ -189,27 +217,29 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
   }
 
   /** Saves a new model, opens it, and empties the fields that it came from. `added` is told as soon as it's saved. */
-  async function add(
+  function add(
     id: string,
     one: SeenModel,
     fields: HTMLInputElement[],
     added: () => void = () => {},
   ): Promise<void> {
-    status.textContent = '';
+    // As they are now: it may have to wait its turn.
     const sent = fields.map((field) => ({ field, text: field.value }));
-    const saved = await send({ type: 'save-model', model: { id, ...one, mustHaves: [] } });
-    if (!saved) {
-      status.textContent = "Couldn't save. Nothing was changed.";
-    } else {
+    return alone(async () => {
+      status.textContent = '';
+      const saved = await send({ type: 'save-model', model: { id, ...one, mustHaves: [] } });
+      if (!saved) {
+        status.textContent = "Couldn't save. Nothing was changed.";
+        return;
+      }
       keepOpen(id);
       // What was typed since then stays.
       for (const { field, text } of sent) if (field.value === text) clear(field);
       added();
-      if (await refresh()) {
-        status.textContent = `Added ${nameOf(one)}.`;
-        buttonOf(id)?.focus();
-      }
-    }
+      if (!(await refresh())) return;
+      status.textContent = `Added ${nameOf(one)}.`;
+      buttonOf(id)?.focus();
+    });
   }
 
   form.addEventListener('submit', (event) => {
@@ -224,12 +254,10 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
       status.textContent = 'Not saved.';
       return;
     }
-    void alone(() =>
-      add(newId, typed, [make, model], () => {
-        newId = crypto.randomUUID();
-        typing = undefined;
-      }),
-    );
+    void add(newId, typed, [make, model], () => {
+      newId = crypto.randomUUID();
+      typing = undefined;
+    });
   });
 
   for (const field of [make, model]) {
