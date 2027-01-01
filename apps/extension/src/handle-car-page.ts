@@ -13,7 +13,7 @@ import {
 } from '@pick-of-the-lot/shared';
 import { checkCard } from './handle-cars.ts';
 import type { Handlers } from './router.ts';
-import { fieldsOf, isDay, readSettings, saveCarPage } from './stored.ts';
+import { addCarPage, fieldsOf, isDay, readSettings, saveCarPage } from './stored.ts';
 
 const isOptionLine = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= optionLimits.length;
@@ -53,16 +53,21 @@ function checkResult(sent: unknown, id: CarId): CarPageResult | null {
   return read?.id === id ? { kind: 'car', car: read } : null;
 }
 
-/** Saves what the page said, and works out what the note on it should say. */
-async function takeCarPage(id: CarId, result: CarPageResult): Promise<CarPageNote> {
+/**
+ * Saves what the page said, and works out what the note on it should say. A page that is sent `again` was not seen
+ * anew.
+ */
+async function takeCarPage(id: CarId, result: CarPageResult, again: boolean): Promise<CarPageNote> {
   const now = Date.now();
-  const { models, car, cars } = await saveCarPage(id, result, now);
+  const saving = again ? addCarPage(id, result, now) : saveCarPage(id, result, now);
+  const { models, car, cars } = await saving;
   if (models.length === 0) return { kind: 'none' };
   if (result.kind === 'other-page') return { kind: 'reload' };
   if (result.kind === 'unreadable') return { kind: 'unreadable' };
   const model = car && matchModel(car, models);
   if (!car || !model) return { kind: 'none' };
-  if (result.kind === 'gone') return { kind: 'gone' };
+  // Also when the page that is sent again was read before the car went.
+  if (car.goneAt !== null) return { kind: 'gone' };
 
   // As the shortlist judges it: against all the stored cars, by the saved mileage numbers.
   const judgement = judge(car, model, Object.values(cars), await readSettings(), now);
@@ -81,10 +86,10 @@ async function takeCarPage(id: CarId, result: CarPageResult): Promise<CarPageNot
 export const carPageHandlers: Handlers = {
   'car-page-seen': {
     from: 'content',
-    async handle({ id, result }) {
-      if (isCarId(id)) {
+    async handle({ id, result, again = false }) {
+      if (isCarId(id) && typeof again === 'boolean') {
         const checked = checkResult(result, id);
-        if (checked) return { ok: true, value: await takeCarPage(id, checked) };
+        if (checked) return { ok: true, value: await takeCarPage(id, checked, again) };
       }
       return { ok: false, error: 'invalid' };
     },
