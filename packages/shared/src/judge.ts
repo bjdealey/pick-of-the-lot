@@ -65,7 +65,7 @@ export interface Ranked {
 }
 
 /** By score, the best first, then the lower price, then id. */
-const byRank = (a: Ranked, b: Ranked) =>
+export const byRank = (a: Ranked, b: Ranked) =>
   b.judgement.score - a.judgement.score ||
   a.car.price - b.car.price ||
   (a.car.id < b.car.id ? -1 : a.car.id > b.car.id ? 1 : 0);
