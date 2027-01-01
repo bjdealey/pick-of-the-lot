@@ -17,11 +17,28 @@ const create = vi.fn(async ({ url }: chrome.tabs.CreateProperties) => {
 const updateTab = vi.fn(async () => undefined);
 const updateWindow = vi.fn(async () => undefined);
 
+/** What the toolbar button shows. */
+let button: { badge: string; title: string };
+const setBadgeText = vi.fn(async ({ text }: chrome.action.BadgeTextDetails) => {
+  button.badge = text!;
+});
+const setTitle = vi.fn(async ({ title }: chrome.action.TitleDetails) => {
+  button.title = title;
+});
+const usual = { badge: '', title: 'Pick of the Lot' };
+const failed = { badge: '!', title: "The shortlist couldn't open. Press to try again." };
+
 beforeEach(() => {
   tabs = [];
+  button = { ...usual };
   vi.clearAllMocks();
   vi.stubGlobal('chrome', {
-    runtime: { getURL: (path: string) => `${own}${path}`, getContexts },
+    runtime: {
+      getURL: (path: string) => `${own}${path}`,
+      getContexts,
+      getManifest: () => ({ action: { default_title: usual.title } }),
+    },
+    action: { setBadgeText, setTitle },
     tabs: { create, update: updateTab },
     windows: { update: updateWindow },
   });
@@ -70,4 +87,44 @@ test('opens one tab when the button is pressed again before the page is there', 
 
   expect(create).toHaveBeenCalledTimes(1);
   expect(updateTab).toHaveBeenLastCalledWith(7, { active: true });
+});
+
+// The tab or its window can be closed while it's being brought to the front.
+test.each([
+  ['the tabs are looked for', getContexts],
+  ['a new tab is made', create],
+])("says on the button that the shortlist couldn't open when it fails as %s", async (_, call) => {
+  call.mockRejectedValueOnce(new Error('No tab'));
+
+  await openShortlist();
+
+  expect(button).toEqual(failed);
+});
+
+test.each([
+  ['the open tab is made active', updateTab],
+  ['its window is raised', updateWindow],
+])("says on the button that the shortlist couldn't open when it fails as %s", async (_, call) => {
+  tabs = [{ tabId: 7, windowId: 3, documentUrl: shortlist }];
+  call.mockRejectedValueOnce(new Error('No tab with id: 7.'));
+
+  await openShortlist();
+
+  expect(button).toEqual(failed);
+});
+
+test('leaves the message in place until an open works, and then clears it', async () => {
+  create
+    .mockRejectedValueOnce(new Error('No window'))
+    .mockRejectedValueOnce(new Error('No window'));
+
+  await openShortlist();
+  expect(button).toEqual(failed);
+
+  await openShortlist();
+  expect(button).toEqual(failed);
+
+  await openShortlist();
+  expect(button).toEqual(usual);
+  expect(create).toHaveBeenCalledTimes(3);
 });
