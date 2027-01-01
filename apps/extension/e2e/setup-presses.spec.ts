@@ -24,7 +24,10 @@ function parts(popup: Page) {
     pressed: usual.getByRole('button', { pressed: true }),
     add: popup.getByRole('button', { name: 'Add BMW X5' }),
     model: popup.getByRole('button', { name: 'BMW X5', exact: true }),
-    listed: popup.getByRole('list', { name: 'Must-haves of BMW X5' }).getByRole('listitem'),
+    listed: popup
+      .getByRole('list', { name: 'Must-haves of BMW X5' })
+      .getByRole('listitem')
+      .locator('> span'),
     status: popup.getByRole('status').filter({ hasText: "Couldn't save" }),
   };
 }
