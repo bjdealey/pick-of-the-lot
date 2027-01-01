@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { keeperOf, parsePopupView, readPopupView, scrollOf } from './popup-view.ts';
+import { keeperOf, parsePopupView, readPopupView, scrollOf, whileInUse } from './popup-view.ts';
 
 /** The view with the default for everything. */
 const usual = {
@@ -278,4 +278,106 @@ test('writes the gathered scroll position with what else has changed meanwhile',
   vi.advanceTimersByTime(200);
 
   expect(set).toHaveBeenLastCalledWith({ popupView: { ...full, order: 'price', scroll: 300 } });
+});
+
+// With the popup open and the page also in a tab, both keep the view. The last one used decides.
+
+/** The page as it opens, told by storage of what is written, and what it may then keep. */
+function opening() {
+  let tell: (changes: { popupView?: { newValue?: unknown } }) => void = () => {};
+  vi.stubGlobal('chrome', {
+    storage: {
+      local: { get: localGet, set: localSet },
+      session: {
+        get,
+        set,
+        onChanged: { addListener: (listener: typeof tell) => (tell = listener) },
+      },
+    },
+  });
+  const page = new EventTarget();
+  const mayKeep = whileInUse(page);
+  /** Storage's word that this was written, with the fields in the order that it likes. */
+  const heard = (view: object) =>
+    tell({ popupView: { newValue: Object.fromEntries(Object.entries(view).sort()) } });
+  return { page, heard, keep: keeperOf(parsePopupView(undefined), mayKeep) };
+}
+
+const orders = () =>
+  (set.mock.calls as unknown as [{ popupView: { order: string } }][]).map(
+    ([items]) => items.popupView.order,
+  );
+
+test('goes on keeping while storage tells only of its own writes, however late', () => {
+  const { heard, keep } = opening();
+
+  keep({ order: 'price' });
+  keep({ order: 'mileage' });
+  heard({ ...usual, order: 'price' });
+  keep({ order: 'newest' });
+  heard({ ...usual, order: 'mileage' });
+  heard({ ...usual, order: 'newest' });
+  keep({ order: 'last-seen' });
+
+  expect(orders()).toEqual(['price', 'mileage', 'newest', 'last-seen']);
+});
+
+test('writes nothing once another page has written, until it is used again', () => {
+  const { page, heard, keep } = opening();
+  heard({ ...usual, order: 'price' });
+
+  // Such as a tick that is dropped because the other page removed the car.
+  keep({ ticked: [] });
+  expect(set).not.toHaveBeenCalled();
+
+  page.dispatchEvent(new Event('click'));
+  keep({ showHidden: true });
+
+  expect(set).toHaveBeenCalledExactlyOnceWith({ popupView: { ...usual, showHidden: true } });
+});
+
+test('keeps what it did not write then with its next write', () => {
+  const { page, heard, keep } = opening();
+  heard({ ...usual, order: 'price' });
+
+  keep({ order: 'newest' });
+  page.dispatchEvent(new Event('keydown'));
+  keep({ showRemoved: true });
+
+  expect(set).toHaveBeenCalledExactlyOnceWith({
+    popupView: { ...usual, order: 'newest', showRemoved: true },
+  });
+});
+
+test.each(['pointerdown', 'keydown', 'wheel', 'click', 'input', 'change'])(
+  'counts a %s as use of the page',
+  (type) => {
+    const { page, heard, keep } = opening();
+    heard({ ...usual, order: 'price' });
+
+    page.dispatchEvent(new Event(type));
+    keep({ order: 'mileage' });
+
+    expect(orders()).toEqual(['mileage']);
+  },
+);
+
+test('takes no notice of a change to something else that is kept', () => {
+  vi.stubGlobal('chrome', {
+    storage: {
+      session: {
+        set,
+        onChanged: {
+          addListener: (listener: (changes: object) => void) =>
+            queueMicrotask(() => listener({ other: { newValue: 1 } })),
+        },
+      },
+    },
+  });
+  const keep = keeperOf(parsePopupView(undefined), whileInUse(new EventTarget()));
+
+  return Promise.resolve().then(() => {
+    keep({ order: 'price' });
+    expect(orders()).toEqual(['price']);
+  });
 });

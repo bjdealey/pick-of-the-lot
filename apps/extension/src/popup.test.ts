@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-// What the popup opens on. The toolbar button's old tab, which this file tested before, is covered by the
-// flows in e2e/toolbar.spec.ts until it goes.
+// What the popup opens on.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, expect, test, vi } from 'vitest';

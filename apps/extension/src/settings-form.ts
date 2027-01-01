@@ -8,16 +8,8 @@ function whyNot(miles: number): string {
   return isMiles(miles) ? '' : 'Enter a number from 1,000 to 50,000.';
 }
 
-/** For the settings page, which keeps nothing of what is typed. */
-const noDrafts: Drafts = {
-  names: () => [],
-  get: () => undefined,
-  keep: () => {},
-  drop: () => {},
-};
-
-/** Fills the mileage form in, and saves what is submitted. In the popup, what isn't saved is kept as drafts. */
-export async function setUp(page: Document, drafts: Drafts = noDrafts): Promise<void> {
+/** Fills the mileage form in, and saves what is submitted. What isn't saved is kept as drafts. */
+export async function setUp(page: Document, drafts: Drafts): Promise<void> {
   const form = find<HTMLFormElement>(page, '#mileage');
   const normal = find<HTMLInputElement>(page, '#normal-miles');
   const heavy = find<HTMLInputElement>(page, '#heavy-miles');

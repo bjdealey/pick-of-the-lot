@@ -9,7 +9,7 @@ vi.mock('@pick-of-the-lot/shared', async (original) => {
 });
 
 const own = 'chrome-extension://ourid/';
-const page = { id: 'ourid', url: `${own}settings.html` };
+const page = { id: 'ourid', url: `${own}popup.html` };
 const content = {
   id: 'ourid',
   url: 'https://www.sytner.co.uk/used-cars',
@@ -158,7 +158,7 @@ test('compares a price with all the stored cars', async () => {
   );
 });
 
-test('judges with the mileage numbers from Settings', async () => {
+test('judges with the mileage numbers from Setup', async () => {
   store = { models: [x5], settings: { normalMiles: 1_000, heavyMiles: 2_000 } };
   expect(await seen([card(1)])).toEqual(
     labelled({ [uuid(1)]: [scored(60), { kind: 'heavy-miles' }, { kind: 'unread' }] }),
@@ -505,7 +505,7 @@ test("answers 'invalid' to a mark that is not true or false, and writes nothing"
   expect(set).not.toHaveBeenCalled();
 });
 
-const shortlist = { id: 'ourid', url: `${own}shortlist.html` };
+const shortlist = { id: 'ourid', url: `${own}popup.html` };
 const setRemoved = (id: unknown, removed: unknown) =>
   send({ type: 'set-removed', id, removed }, shortlist);
 const done = { ok: true, value: null };

@@ -20,8 +20,8 @@ const saveModel = (extension: Extension) =>
   });
 
 /**
- * Opens the real popup from the worker, as a press of the button will once the manifest names it. Playwright
- * is given no page for a popup, so this returns a tab of the extension's, which can look into it.
+ * Opens the real popup from the worker, as a press of the button does. Playwright is given no page for a popup,
+ * so this returns a tab of the extension's, which can look into it.
  */
 async function openPopup(extension: Extension, windowWidth?: number): Promise<Page> {
   const tab = await openTab(extension);
@@ -30,7 +30,6 @@ async function openPopup(extension: Extension, windowWidth?: number): Promise<Pa
   await worker.evaluate(async (width) => {
     const { id } = await chrome.windows.getCurrent();
     if (width) await chrome.windows.update(id!, { width });
-    await chrome.action.setPopup({ popup: 'popup.html' });
     await chrome.action.openPopup();
   }, windowWidth);
   await expect

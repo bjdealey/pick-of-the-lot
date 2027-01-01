@@ -104,7 +104,7 @@ const texts = (within: Element, selector: string) =>
 const reasons = (article: Element) => texts(article, 'ul[aria-label="Reasons"] li');
 const score = (article: Element) => article.querySelector('.score')?.textContent;
 
-/** Opens the popup as it was left, and fills in its Shortlist, in place of the old page. */
+/** Opens the popup as it was left, and fills in its Shortlist. */
 async function openShortlist(): Promise<void> {
   document.body.innerHTML = bodyOf(popupHtml);
   await setUpRows(document, await openPopup(document));

@@ -4,7 +4,7 @@ import { onMessage } from './messages.ts';
 import { listener, type Handler, type Handlers } from './router.ts';
 
 const own = 'chrome-extension://ourid/';
-const page = { id: 'ourid', url: `${own}settings.html` };
+const page = { id: 'ourid', url: `${own}popup.html` };
 const content = {
   id: 'ourid',
   url: 'https://www.sytner.co.uk/used-cars',
@@ -50,7 +50,7 @@ function send(
   });
 }
 
-test('stores the mileage numbers from the settings page', async () => {
+test('stores the mileage numbers from Setup', async () => {
   expect(await send(save)).toEqual(done);
   expect(store.settings).toEqual({ normalMiles: 8_000, heavyMiles: 20_000 });
 });
@@ -112,7 +112,7 @@ test.each<[string, chrome.runtime.MessageSender]>([
   ['no id', { url: page.url }],
   ['no address', { id: 'ourid' }],
   ['the content script', content],
-  ["another extension's page", { id: 'ourid', url: 'chrome-extension://other/settings.html' }],
+  ["another extension's page", { id: 'ourid', url: 'chrome-extension://other/popup.html' }],
   ['a web page', { id: 'ourid', url: `https://example.com/${own}` }],
 ])('refuses a settings message with %s', async (_, sender) => {
   expect(await send(save, sender)).toEqual(invalid);

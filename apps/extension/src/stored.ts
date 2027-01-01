@@ -25,7 +25,7 @@ export function fieldsOf(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? { ...value } : {};
 }
 
-/** Whether this can be a number of miles a year in Settings: a whole one from 1,000 to 50,000. */
+/** Whether this can be a number of miles a year: a whole one from 1,000 to 50,000. */
 export function isMiles(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1_000 && value <= 50_000;
 }

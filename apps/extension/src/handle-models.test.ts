@@ -3,7 +3,7 @@ import type { Answer, SavedModel } from '@pick-of-the-lot/shared';
 import { onMessage } from './messages.ts';
 
 const own = 'chrome-extension://ourid/';
-const page = { id: 'ourid', url: `${own}settings.html` };
+const page = { id: 'ourid', url: `${own}popup.html` };
 const content = {
   id: 'ourid',
   url: 'https://www.sytner.co.uk/used-cars',
