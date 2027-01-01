@@ -97,6 +97,6 @@ export type CarPageNote =
   | { kind: 'gone' }
   | { kind: 'unreadable' };
 
-/** What the worker answers to every message. */
+/** What the worker answers to every message. 'storage' is a refused write, and 'failed' whatever else went wrong. */
 export type Answer<T> =
-  { ok: true; value: T } | { ok: false; error: 'invalid' | 'limit' | 'storage' };
+  { ok: true; value: T } | { ok: false; error: 'invalid' | 'limit' | 'storage' | 'failed' };

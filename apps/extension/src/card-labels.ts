@@ -75,7 +75,7 @@ async function labelsFor(
   try {
     const answer: Answer<{ labels: Record<CarId, Label[]> }> | undefined =
       await chrome.runtime.sendMessage({ type: 'cards-seen', ...message });
-    // When the worker can't save, the shortlist says so.
+    // When the worker can't save them or work them out, the shortlist says so.
     return answer?.ok ? answer.value.labels : null;
   } catch {
     // The extension was updated while this page was open, so it stops without an error.

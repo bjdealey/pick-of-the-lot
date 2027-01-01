@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Car, SavedModel } from '@pick-of-the-lot/shared';
+import { rankCars, type Car, type SavedModel } from '@pick-of-the-lot/shared';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { setUp } from './shortlist-view.ts';
+
+// The real one, which a test can make fail as a fault in it would.
+vi.mock('@pick-of-the-lot/shared', async (original) => {
+  const real = await original<typeof import('@pick-of-the-lot/shared')>();
+  return { ...real, rankCars: vi.fn(real.rankCars) };
+});
 
 /** What is in storage. The page only reads it. */
 let stored: Record<string, unknown> = {};
@@ -17,8 +23,12 @@ const html = readFileSync(join(import.meta.dirname, 'shortlist.html'), 'utf8');
 const now = Date.parse('2026-12-31T12:00:00Z');
 const day = 24 * 60 * 60 * 1000;
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetAllMocks();
+  // The reset takes the real one away too.
+  const real =
+    await vi.importActual<typeof import('@pick-of-the-lot/shared')>('@pick-of-the-lot/shared');
+  vi.mocked(rankCars).mockImplementation(real.rankCars);
   vi.useFakeTimers({ toFake: ['Date'], now });
   stored = {};
   get.mockImplementation(async () => structuredClone(stored));
@@ -491,7 +501,8 @@ test('says that the chosen model has no cars, and not that when its cars are onl
   expect(shown('no-cars')).toBe(false);
 });
 
-const troubles = () => ['unreadable', 'unsaved'].filter(shown).map((id) => byId(id).textContent);
+const troubles = () =>
+  ['unreadable', 'unsaved', 'unlabelled'].filter(shown).map((id) => byId(id).textContent);
 
 const readMessage = (date: string) =>
   `Some cars on Sytner couldn't be read since ${date}. The site may have changed.`;
@@ -517,6 +528,29 @@ test("says since when new cars couldn't be saved, until a save works", async () 
   stored.readTrouble = { savingSince: null };
   changed({ readTrouble: {} }, 'local');
   await vi.waitFor(() => expect(troubles()).toEqual([]));
+});
+
+test("says since when labels couldn't be worked out, until they can be", async () => {
+  store([car(1)]);
+  stored.readTrouble = { labelsSince: now - 2 * day };
+  await setUp(document);
+  expect(troubles()).toEqual(["Couldn't work out labels for cars since 29 December 2026"]);
+
+  stored.readTrouble = { labelsSince: null };
+  changed({ readTrouble: {} }, 'local');
+  await vi.waitFor(() => expect(troubles()).toEqual([]));
+});
+
+test('still tells of the troubles when the cars cannot be ranked', async () => {
+  store([car(1)]);
+  stored.readTrouble = { labelsSince: now };
+  vi.mocked(rankCars).mockImplementation(() => {
+    throw new TypeError('made up');
+  });
+  await setUp(document);
+
+  expect(troubles()).toEqual(["Couldn't work out labels for cars since 31 December 2026"]);
+  expect(status()).toBe("Your cars couldn't be read. Reload this page to try again.");
 });
 
 test('says nothing of troubles when there are none, or what is stored is broken', async () => {

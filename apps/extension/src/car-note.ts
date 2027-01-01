@@ -45,6 +45,9 @@ export function carIdOf(path: string): CarId | null {
 /** What the note says when the worker couldn't save what the page said. */
 const couldNotSave = "Couldn't save what this page says. Try again.";
 
+/** What the note says when something else went wrong in the worker. */
+const couldNotCheck = `${productName} couldn't check this car. Reload the page to try again.`;
+
 /** What the note says, or null when there is to be none. */
 export function noteText(note: CarPageNote): string | null {
   switch (note.kind) {
@@ -129,7 +132,9 @@ export async function noteCarPage(page: Document, path: string): Promise<void> {
     return;
   }
   if (turn !== noted || !answer) return;
-  const words = answer.ok ? noteText(answer.value) : couldNotSave;
+  let words: string | null;
+  if (answer.ok) words = noteText(answer.value);
+  else words = answer.error === 'storage' ? couldNotSave : couldNotCheck;
   if (words) showNote(page, words, answer.ok && answer.value.kind === 'reload');
 }
 

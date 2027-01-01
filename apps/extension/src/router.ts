@@ -1,12 +1,12 @@
 import type { Answer } from '@pick-of-the-lot/shared';
-import { fieldsOf } from './stored.ts';
+import { fieldsOf, WriteError } from './stored.ts';
 
 /** Who sends a message: the content script in a tab on Sytner, or one of the extension's own pages. */
 export type Source = 'content' | 'page';
 
 export interface Handler {
   from: Source;
-  /** The message is unchecked: check what is taken from it. A throw is answered 'storage'. */
+  /** The message is unchecked: check what is taken from it. A throw is answered 'storage' or 'failed'. */
   handle(message: Record<string, unknown>): Promise<Answer<unknown>>;
 }
 
@@ -43,7 +43,10 @@ export function listener(handlers: Handlers) {
     }
     const answer = last
       .then(() => handler.handle(fields))
-      .catch((): Answer<never> => ({ ok: false, error: 'storage' }));
+      .catch((thrown: unknown): Answer<never> => {
+        const error = thrown instanceof WriteError ? 'storage' : 'failed';
+        return { ok: false, error };
+      });
     last = answer;
     void answer.then(sendResponse);
     // Keeps the channel open until then. Before Chrome 148 a listener can't return a promise instead:

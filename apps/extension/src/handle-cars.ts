@@ -14,9 +14,11 @@ import {
   isPrice,
   isText,
   isYear,
+  noteLabels,
   readSettings,
   saveCards,
   setRemoved,
+  WriteError,
 } from './stored.ts';
 
 /** The most cars that one message may carry. */
@@ -49,12 +51,12 @@ export function checkCard(sent: unknown): SeenCar | null {
  * Saves what the cards said, and works out the labels of the cars of saved models. A gone car gets none. Cards that
  * are sent `again` were not seen anew.
  */
-async function takeCards(
+async function saveAndLabel(
   cards: SeenCar[],
   unreadable: number,
   again: boolean,
+  now: number,
 ): Promise<Record<CarId, Label[]>> {
-  const now = Date.now();
   const saving = again ? addCards(cards, now) : saveCards(cards, unreadable, now);
   const { ids, models, cars } = await saving;
   const seen = ids.flatMap((id) => cars[id] ?? []);
@@ -62,7 +64,25 @@ async function takeCards(
   const here = seen.filter((car) => car.goneAt === null);
   const ranked = rankCars(here, models, Object.values(cars), await readSettings(), now);
   for (const { car, judgement } of ranked) labels[car.id] = labelsFor(judgement);
+  // Only labels that were worked out show that they can be again.
+  if (ranked.length > 0) await noteLabels(true, now);
   return labels;
+}
+
+/** As `saveAndLabel`, and notes since when it has failed: the cards show nothing of that, and the shortlist does. */
+async function takeCards(
+  cards: SeenCar[],
+  unreadable: number,
+  again: boolean,
+): Promise<Record<CarId, Label[]>> {
+  const now = Date.now();
+  try {
+    return await saveAndLabel(cards, unreadable, again, now);
+  } catch (error) {
+    // A refused write has its own message on the shortlist.
+    if (!(error instanceof WriteError)) await noteLabels(false, now);
+    throw error;
+  }
 }
 
 export const carHandlers: Handlers = {

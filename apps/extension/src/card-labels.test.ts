@@ -147,6 +147,7 @@ test.each([
 test.each<[string, () => Promise<never>]>([
   ['the extension was updated', () => Promise.reject(new Error('Extension context invalidated.'))],
   ['the worker could not save', async () => ({ ok: false, error: 'storage' }) as never],
+  ['the worker could not work them out', async () => ({ ok: false, error: 'failed' }) as never],
   ['nothing answers', async () => undefined as never],
 ])('leaves the page as it was, without an error, when %s', async (_, fails) => {
   sendMessage.mockImplementation(fails);

@@ -267,6 +267,18 @@ describe('noteCarPage', () => {
     expect(buttons()).toEqual(['Close']);
   });
 
+  test.each(['failed', 'invalid'])(
+    "says in plain words that the car couldn't be checked when the answer is '%s'",
+    async (error) => {
+      sendMessage.mockResolvedValue({ ok: false, error });
+      await note();
+      expect(words()).toBe(
+        "Pick of the Lot couldn't check this car. Reload the page to try again.",
+      );
+      expect(buttons()).toEqual(['Close']);
+    },
+  );
+
   test('says nothing of a failed save for a page that was left before the worker answered', async () => {
     let reply = () => {};
     sendMessage.mockImplementationOnce(

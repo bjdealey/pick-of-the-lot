@@ -83,7 +83,7 @@ async function storeEveryState(page: Page, names: Names): Promise<void> {
   await store(page, {
     models: [modelOf(names)],
     cars: Object.fromEntries(cars.map((each) => [each.id, each])),
-    readTrouble: { cardsSince: Date.now(), savingSince: Date.now() },
+    readTrouble: { cardsSince: Date.now(), savingSince: Date.now(), labelsSince: Date.now() },
   });
 }
 
@@ -425,6 +425,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await readable(main, [
       "couldn't be read since",
       "Couldn't save new cars since",
+      "Couldn't work out labels for cars since",
       'Reserved',
       'Ex-demonstrator',
       'may be sold',
