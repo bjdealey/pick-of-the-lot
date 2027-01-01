@@ -78,6 +78,7 @@
             min="1000"
             max="50000"
             aria-describedby="normal-miles-why"
+            disabled
           />
         </p>
         <p class="why" id="normal-miles-why"></p>
@@ -89,10 +90,12 @@
             min="1000"
             max="50000"
             aria-describedby="heavy-miles-why"
+            disabled
           />
         </p>
         <p class="why" id="heavy-miles-why"></p>
-        <!-- Disabled until the fields are filled in, which also stops Enter from submitting. -->
+        <!-- The fields and the button are disabled until the saved numbers are filled in: loading them can't
+             overwrite what was typed, and Enter doesn't submit. -->
         <button disabled>Save</button>
         <p id="status" role="status"></p>
       </form>

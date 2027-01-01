@@ -50,10 +50,10 @@ export async function setUp(page: Document): Promise<void> {
     normal.value = String(normalMiles);
     heavy.value = String(heavyMiles);
   } catch {
-    normal.disabled = true;
-    heavy.disabled = true;
     status.textContent = "Your settings couldn't be read. Reload this page to try again.";
     return;
   }
+  normal.disabled = false;
+  heavy.disabled = false;
   button.disabled = false;
 }
