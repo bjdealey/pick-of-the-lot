@@ -27,6 +27,8 @@ const starters: readonly MustHave[] = [
   { name: 'Tow bar', wordings: ['tow bar', 'towbar', 'trailer coupling'] },
 ];
 
+export const starterNames: readonly string[] = starters.map(({ name }) => name);
+
 /** A new copy of the wordings for a starter must-have, looked up ignoring case, or null. */
 export function starterWordings(name: string): string[] | null {
   const wanted = name.toLowerCase();

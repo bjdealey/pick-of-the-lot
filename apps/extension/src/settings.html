@@ -30,16 +30,36 @@
       li > span {
         margin-right: 0.5rem;
       }
-      input {
+      input,
+      textarea {
         max-width: 100%;
         box-sizing: border-box;
+      }
+      textarea {
+        width: 100%;
       }
       li button {
         margin-right: 0.5rem;
       }
       input,
+      textarea,
       button {
         font: inherit;
+      }
+      h2,
+      #must-haves p {
+        overflow-wrap: anywhere;
+      }
+      li ul {
+        margin: 0;
+        padding-left: 1.5rem;
+        list-style: disc;
+      }
+      li li {
+        margin: 0;
+      }
+      #must-have-list > li > span {
+        font-weight: bold;
       }
       .why {
         margin: 0.25rem 0 0;
@@ -102,6 +122,43 @@
           <button id="model-save" disabled>Add model</button>
           <button type="button" id="model-cancel" hidden>Cancel editing</button>
         </form>
+      </section>
+      <!-- Hidden until a model's Must-haves button is pressed. -->
+      <section id="must-haves" aria-labelledby="must-haves-heading" hidden>
+        <h2 id="must-haves-heading" tabindex="-1">Must-haves</h2>
+        <p id="no-must-haves" hidden>No must-haves yet.</p>
+        <ul id="must-have-list" aria-labelledby="must-haves-heading"></ul>
+        <p id="must-haves-status" role="status"></p>
+        <p id="must-haves-full" hidden></p>
+        <form id="must-have-form" novalidate aria-labelledby="must-have-form-heading">
+          <h3 id="must-have-form-heading">Add a must-have</h3>
+          <p>
+            <label for="must-have-name">Name</label>
+            <input
+              id="must-have-name"
+              list="starter-names"
+              autocomplete="off"
+              aria-describedby="must-have-name-why"
+            />
+          </p>
+          <p class="why" id="must-have-name-why"></p>
+          <datalist id="starter-names"></datalist>
+          <p>
+            <label for="must-have-wordings">Other wordings, one on each line (up to 9)</label>
+            <textarea
+              id="must-have-wordings"
+              rows="5"
+              aria-describedby="must-have-wordings-hint must-have-wordings-why"
+            ></textarea>
+          </p>
+          <p id="must-have-wordings-hint">
+            A listing may use any of these for the must-have. Its name always counts.
+          </p>
+          <p class="why" id="must-have-wordings-why"></p>
+          <button id="must-have-save">Add must-have</button>
+          <button type="button" id="must-have-cancel" hidden>Cancel changes</button>
+        </form>
+        <p><button type="button" id="must-haves-close">Close must-haves</button></p>
       </section>
     </main>
     <script type="module" src="./settings.ts"></script>
