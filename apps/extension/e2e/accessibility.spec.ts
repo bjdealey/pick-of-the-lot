@@ -657,6 +657,75 @@ for (const [screen, walk] of walks) {
   });
 }
 
+/** Scrolls so that this is the lowest thing in sight, where a message that stays at the bottom would be over it. */
+const toTheBottom = (target: Locator) =>
+  target.evaluate((element) => {
+    const main = element.closest('main')!;
+    main.scrollTop +=
+      element.getBoundingClientRect().bottom - main.getBoundingClientRect().bottom + 4;
+  });
+
+/** A failed save is said in sight, and what was pressed keeps the focus, in sight, with neither over the other. */
+async function saidBesideFocus(popup: Page, said: Locator, pressed: Locator): Promise<void> {
+  await expect(said).toHaveText("Couldn't save. Nothing was changed.");
+  await expect(said).toBeInViewport({ ratio: 0.99 });
+  await expect(pressed).toBeFocused();
+  await expect(pressed).toBeInViewport({ ratio: 0.99 });
+  await focusShows(popup);
+  const message = (await said.boundingBox())!;
+  const control = (await pressed.boundingBox())!;
+  const apart = control.y + control.height <= message.y || message.y + message.height <= control.y;
+  expect(apart, `${JSON.stringify(message)} is over ${JSON.stringify(control)}`).toBe(true);
+}
+
+test('keeps what was pressed in sight when a save fails at 200% zoom', async ({ extension }) => {
+  const popup = await extension.open('popup.html');
+  await popup.setViewportSize(zoomed);
+  const button = (name: string) => popup.getByRole('button', { name, exact: true });
+
+  // The first of a long list of cars: the message's own place is far below it.
+  await storeEveryState(popup, long);
+  await press(popup, button('Shortlist'));
+  const first = popup.getByRole('list', { name: 'Cars, best first' }).getByRole('article').first();
+  await press(popup, first.getByRole('button', { name: /^Details of / }));
+  const remove = first.getByRole('button', { name: /^Remove / });
+  await tabTo(popup, remove);
+  await toTheBottom(remove);
+  const mend = await failSaving(popup);
+  await popup.keyboard.press('Enter');
+  await saidBesideFocus(popup, popup.locator('#removal'), remove);
+  await mend();
+
+  // A usual must-have, with a long list of the model's own between it and the message.
+  const mustHaves = Array.from({ length: 19 }, (_, n) =>
+    mustHaveNamed(`${long.mustHave.slice(0, 78)}${n + 10}`),
+  );
+  await store(popup, { models: [{ ...modelOf(long), mustHaves }] });
+  await press(popup, button('Setup'));
+  await press(popup, button(modelNamed(long)));
+  const usual = button('Tow bar');
+  const said = popup.locator('#usual-status');
+  await tabTo(popup, usual);
+  await toTheBottom(usual);
+  const mendAgain = await failSaving(popup);
+  await popup.keyboard.press('Enter');
+  await saidBesideFocus(popup, said, usual);
+  await mendAgain();
+
+  // The same with a removal on offer, whose words are long, and then its Undo.
+  await press(popup, button(`Remove ${mustHaves[0]!.name}`));
+  await expect(popup.locator('#must-have-removed')).toHaveText(`Removed ${mustHaves[0]!.name}.`);
+  await failSaving(popup);
+  await tabTo(popup, usual);
+  await toTheBottom(usual);
+  await popup.keyboard.press('Enter');
+  await saidBesideFocus(popup, said, usual);
+  const undo = button('Undo');
+  await tabTo(popup, undo);
+  await popup.keyboard.press('Enter');
+  await saidBesideFocus(popup, said, undo);
+});
+
 // Colours.
 
 /**

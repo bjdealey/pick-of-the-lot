@@ -770,13 +770,29 @@ body:has(#shortlist[hidden]) #compare-bar {
   display: none;
 }
 
-/* ----- What is said of a removal, zoomed ----- */
+/* ----- What is said at the bottom, zoomed ----- */
 
-/* With little height, what stays at the bottom would be over what has the focus, so it takes its own place. */
+/* With little height, long words that stay at the bottom would be over what has the focus, so they take their
+   own place. That a save failed is short: it stays, and what has the focus is scrolled from under it. */
 @media (max-height: 400px) {
-  #removal:not(:empty),
+  #removal:not(:empty, :has(.failed)),
   .must-haves-said:has(p:not(:empty)) {
     position: static;
+  }
+
+  /* The box goes, so that the failure alone can stay, however far up from its place. */
+  .must-haves-said:has(.failed) {
+    display: contents;
+  }
+
+  #usual-status:has(.failed) {
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+    align-self: stretch;
+    padding: calc(2 * var(--step)) 0;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
   }
 }
 

@@ -116,15 +116,16 @@
               <button class="primary" id="own-add">Add must-have</button>
             </form>
             <div id="open-must-haves"></div>
-            <!-- What was last done to the must-haves, and the way back from a removal. It stays in sight. -->
+            <!-- The way back from a removal, and what was last done to the must-haves. It stays in sight. A failure is
+                 said last, after all whose failure it says, so that it can stay at the bottom under any of them. -->
             <div class="must-haves-said">
-              <p id="usual-status" role="status"></p>
               <div class="removal">
                 <p id="must-have-removed" role="status"></p>
                 <button type="button" id="undo-button" aria-describedby="must-have-removed" hidden>
                   Undo
                 </button>
               </div>
+              <p id="usual-status" role="status"></p>
             </div>
             <p class="buttons" id="model-actions">
               <button type="button" id="edit-button">Edit</button>

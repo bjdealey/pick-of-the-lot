@@ -30,9 +30,20 @@ export function say(field: HTMLInputElement | HTMLTextAreaElement, why: string):
   find(field.ownerDocument, `#${field.id}-why`).textContent = why;
 }
 
-/** Brings what was said into sight where it isn't held there, as when the popup is zoomed. */
-export function bringIntoSight(said: Element): void {
-  if (getComputedStyle(said).position !== 'sticky') said.scrollIntoView({ block: 'nearest' });
+/**
+ * Says in this status that a save failed, in an element of its own, which whatever is said next replaces. Zoomed,
+ * those words alone stay at the bottom: popup.css knows them by their class.
+ */
+export function sayFailed(status: Element, words: string): void {
+  const said = status.ownerDocument.createElement('span');
+  said.className = 'failed';
+  said.textContent = words;
+  status.replaceChildren(said);
+}
+
+/** Scrolls what has the focus into sight, from under what stays at the bottom: main keeps that much room. */
+export function keepFocusInSight(page: Document): void {
+  page.activeElement?.scrollIntoView({ block: 'nearest' });
 }
 
 /** Makes what a list on this page is built of. Text is put in as text, never as HTML. */
