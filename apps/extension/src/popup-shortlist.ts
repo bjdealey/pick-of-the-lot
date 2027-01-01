@@ -1,0 +1,172 @@
+import {
+  rankCars,
+  seenLately,
+  verdictsFor,
+  type Car,
+  type Ranked,
+  type Tone,
+  type Verdicts,
+} from '@pick-of-the-lot/shared';
+import { giveTone } from './looks.ts';
+import { find, maker } from './page.ts';
+import { readShortlist } from './stored.ts';
+
+// The popup's Shortlist: a row for each car of the saved models, best first.
+
+/** A car page's address is this and its id, which the reading of storage has checked. */
+const carPages = 'https://www.sytner.co.uk/vehicle-details/';
+
+const inFigures = (n: number) => n.toLocaleString('en-GB');
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+/** After this many days without being seen, a car may well have been sold. */
+const maySoldAfterDays = 7;
+
+const nameOf = ({ make, model, variant }: Car) => [make, model, variant].filter(Boolean).join(' ');
+
+/** What else holds of a car, in words. */
+function notesOf(car: Car, now: number): string[] {
+  const days = Math.floor((now - car.lastSeenAt) / dayMs);
+  return [
+    car.exDemo && 'Ex-demonstrator',
+    car.reserved && 'Reserved',
+    days >= maySoldAfterDays && `Not seen for ${days} days, may be sold`,
+  ].filter((note) => note !== false);
+}
+
+/** Whether a stored car is listed. One that isn't may still be compared with on price. */
+const isListed = (car: Car, now: number) =>
+  car.goneAt === null && !car.removedByUser && seenLately(car.lastSeenAt, now);
+
+/** Fills the popup's Shortlist in from what is stored, and keeps it so. */
+export async function setUp(page: Document): Promise<void> {
+  const heading = find<HTMLElement>(page, '#shortlist-heading');
+  const status = find(page, '#status');
+  const list = find<HTMLOListElement>(page, '#cars');
+
+  /** The number of the newest read. An older one that ends after it is out of date. */
+  let latest = 0;
+
+  const { element } = maker(page);
+
+  /** An element with a class, which says what it's about. Text is put in as text: much of it comes from Sytner. */
+  function part<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, name: string, text = '') {
+    const made = element(tag, text);
+    made.className = name;
+    return made;
+  }
+
+  function box(name: string, ...content: (Node | string)[]) {
+    const made = part('div', name);
+    made.append(...content);
+    return made;
+  }
+
+  /** Words in the look of a tone. */
+  function toned(name: string, tone: Tone, ...content: (Node | string)[]) {
+    const made = part('p', name);
+    giveTone(made, tone, ...content);
+    return made;
+  }
+
+  const unseen = (words: string) => part('span', 'visually-hidden', words);
+
+  /** The number alone is in sight. A screen reader hears what it's a score out of. */
+  const scoreOf = ({ score }: Verdicts) =>
+    score
+      ? toned('score', score.tone, unseen('Score '), String(score.shown), unseen(' out of 100'))
+      : toned('score', 'neutral', 'No score');
+
+  function nameAndDealer(car: Car, id: string) {
+    const title = element('h3');
+    title.id = id;
+    const link = element('a', nameOf(car));
+    link.href = `${carPages}${car.id}`;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    title.append(link);
+
+    const under = part('p', 'under');
+    under.append(
+      part('span', 'year', car.year === null ? 'Year not listed' : String(car.year)),
+      ' · ',
+      part('span', 'dealer', car.dealer || 'Dealer not listed'),
+    );
+    return box('name', title, under);
+  }
+
+  function row({ car, judgement }: Ranked, now: number): HTMLLIElement {
+    const verdicts = verdictsFor(judgement);
+    const { price, mileage, mustHaves } = verdicts;
+    const miles = car.mileage === null ? 'Mileage not listed' : `${inFigures(car.mileage)} miles`;
+
+    const article = element('article');
+    const id = `car-${car.id}`;
+    article.setAttribute('aria-labelledby', id);
+    article.append(
+      scoreOf(verdicts),
+      nameAndDealer(car, id),
+      box(
+        'price-column',
+        part('p', 'price', `£${inFigures(car.price)}`),
+        toned('price-verdict', price.tone, price.words),
+      ),
+      box(
+        'mileage-column',
+        part('p', 'mileage', miles),
+        toned('mileage-verdict', mileage.tone, mileage.words),
+      ),
+      // No column has a heading, and "None set" alone doesn't say what of.
+      box(
+        'must-haves-column',
+        toned('must-haves', mustHaves.tone, unseen('Must-haves: '), mustHaves.words),
+      ),
+    );
+    const notes = notesOf(car, now).map((note) => part('p', 'note', note));
+    if (notes.length > 0) article.append(box('notes', ...notes));
+
+    const item = element('li');
+    item.dataset.id = car.id;
+    item.append(article);
+    return item;
+  }
+
+  function showCars(ranked: Ranked[], now: number): void {
+    // The rows are made again, so the focus goes back to the same car.
+    const focused = page.activeElement?.closest<HTMLElement>('#cars > li')?.dataset.id;
+    // Best first, and those that lack a must-have after the others.
+    const lacking = ranked.filter(({ judgement }) => judgement.hidden);
+    const others = ranked.filter(({ judgement }) => !judgement.hidden);
+    list.replaceChildren(...[...others, ...lacking].map((each) => row(each, now)));
+    if (!focused) return;
+    const same = list.querySelector<HTMLElement>(`li[data-id="${focused}"] a`);
+    (same ?? heading).focus();
+  }
+
+  async function refresh(): Promise<void> {
+    const mine = ++latest;
+    try {
+      const { cars, models, settings } = await readShortlist();
+      if (mine !== latest) return;
+      const now = Date.now();
+      const all = Object.values(cars);
+      const listed = all.filter((car) => isListed(car, now));
+      showCars(rankCars(listed, models, all, settings, now), now);
+      status.textContent = '';
+    } catch {
+      if (mine === latest) {
+        // A popup can't be reloaded, only closed and opened.
+        status.textContent = "Your cars couldn't be read. Close this and open it again.";
+      }
+    }
+  }
+
+  // Such as a car that is seen while browsing, or a number that is saved in Setup.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes.cars || changes.models || changes.settings) void refresh();
+  });
+
+  await refresh();
+}
