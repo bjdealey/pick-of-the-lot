@@ -1,5 +1,5 @@
 import { find } from './page.ts';
-import { keeperOf, readPopupView, type Screen } from './popup-view.ts';
+import { draftsOf, keeperOf, readPopupView, type Drafts, type Screen } from './popup-view.ts';
 
 // Which screen of the popup is shown. Comparing is a third one, reached from the shortlist, so the header has
 // no button of its own for it.
@@ -33,12 +33,16 @@ export function setUp(page: Document, changed: (screen: Screen) => void = () => 
   }
 }
 
-/** Opens the popup where it was left, or at its usual place. Nothing is shown until that is known. */
-export async function openPopup(page: Document): Promise<void> {
+/**
+ * Opens the popup where it was left, or at its usual place. Nothing is shown until that is known. Returns the
+ * drafts, for the forms of Setup.
+ */
+export async function openPopup(page: Document): Promise<Drafts> {
   const view = await readPopupView();
   const keep = keeperOf(view);
   setUp(page, (screen) => keep({ screen }));
   showScreen(page, view.screen);
   page.body.hidden = false;
   find<HTMLElement>(page, 'header h1').focus();
+  return draftsOf(view, keep);
 }

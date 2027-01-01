@@ -1,3 +1,4 @@
 import { openPopup } from './popup-screens.ts';
+import { setUp as setUpMileage } from './settings-form.ts';
 
-void openPopup(document);
+await setUpMileage(document, await openPopup(document));

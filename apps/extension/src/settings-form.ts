@@ -1,4 +1,5 @@
 import { find, say, send } from './page.ts';
+import type { Drafts } from './popup-view.ts';
 import { isMiles, readSettings } from './stored.ts';
 
 /** Why this number of miles can't be saved, or nothing when it can. */
@@ -7,13 +8,16 @@ function whyNot(miles: number): string {
   return isMiles(miles) ? '' : 'Enter a number from 1,000 to 50,000.';
 }
 
-/** Fills the settings page in, and saves what is submitted. */
-export async function setUp(page: Document): Promise<void> {
+/** For the settings page, which keeps nothing of what is typed. */
+const noDrafts: Drafts = { get: () => undefined, keep: () => {}, drop: () => {} };
+
+/** Fills the mileage form in, and saves what is submitted. In the popup, what isn't saved is kept as drafts. */
+export async function setUp(page: Document, drafts: Drafts = noDrafts): Promise<void> {
   const form = find<HTMLFormElement>(page, '#mileage');
   const normal = find<HTMLInputElement>(page, '#normal-miles');
   const heavy = find<HTMLInputElement>(page, '#heavy-miles');
   const button = find<HTMLButtonElement>(page, '#mileage button');
-  const status = find(page, '#status');
+  const status = find(page, '#mileage [role="status"]');
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -33,24 +37,29 @@ export async function setUp(page: Document): Promise<void> {
       status.textContent = 'Not saved.';
       return;
     }
-    status.textContent = (await send({
-      type: 'save-settings',
-      settings: { normalMiles, heavyMiles },
-    }))
-      ? 'Saved.'
-      : "Couldn't save. Nothing was changed.";
+    const sent = [normal, heavy].map((field) => ({ field, text: field.value }));
+    const saved = await send({ type: 'save-settings', settings: { normalMiles, heavyMiles } });
+    if (saved) {
+      // What was typed since then isn't saved.
+      for (const { field, text } of sent) if (field.value === text) drafts.drop(field.id);
+    }
+    status.textContent = saved ? 'Saved.' : "Couldn't save. Nothing was changed.";
   });
   // "Saved." is no longer true of what is being typed.
   form.addEventListener('input', () => {
     status.textContent = '';
   });
+  for (const field of [normal, heavy]) {
+    field.addEventListener('input', () => drafts.keep(field.id, field.value));
+  }
 
   try {
     const { normalMiles, heavyMiles } = await readSettings();
-    normal.value = String(normalMiles);
-    heavy.value = String(heavyMiles);
+    normal.value = drafts.get(normal.id) ?? String(normalMiles);
+    heavy.value = drafts.get(heavy.id) ?? String(heavyMiles);
   } catch {
-    status.textContent = "Your settings couldn't be read. Reload this page to try again.";
+    // A popup can't be reloaded, only closed and opened.
+    status.textContent = "Your settings couldn't be read. Close this and open it again.";
     return;
   }
   normal.disabled = false;
