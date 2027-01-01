@@ -439,3 +439,100 @@ test('moves the focus to the button when the focused car becomes hidden', async 
   await vi.waitFor(() => expect(hiddenButton().hidden).toBe(false));
   expect(document.activeElement).toBe(hiddenButton());
 });
+
+const shown = (id: string) => !byId(id).hidden;
+
+test('with no models, says to add one, with a button to Settings', async () => {
+  await setUp(document);
+
+  expect(shown('no-models')).toBe(true);
+  expect(byId('no-models').textContent).toContain('Add a model to start');
+  expect(shown('no-cars')).toBe(false);
+  byId('add-model').click();
+  expect(openOptionsPage).toHaveBeenCalledOnce();
+});
+
+test("with models and no cars, says how to browse to them, with a link to Sytner's search", async () => {
+  store([]);
+  await setUp(document);
+
+  expect(shown('no-cars')).toBe(true);
+  expect(shown('no-models')).toBe(false);
+  expect(byId('no-cars').textContent).toContain('look through the results');
+  const link = byId('no-cars').querySelector('a');
+  expect(link?.getAttribute('href')).toBe('https://www.sytner.co.uk/search');
+  expect(link?.target).toBe('_blank');
+  expect(link?.rel).toBe('noopener noreferrer');
+});
+
+test('takes the notice away when a model and then a car arrive', async () => {
+  await setUp(document);
+
+  store([]);
+  changed({ models: {} }, 'local');
+  await vi.waitFor(() => expect(shown('no-cars')).toBe(true));
+  expect(shown('no-models')).toBe(false);
+
+  store([car(1)]);
+  changed({ cars: {} }, 'local');
+  await vi.waitFor(() => expect(shown('no-cars')).toBe(false));
+});
+
+test('says that the chosen model has no cars, and not that when its cars are only hidden', async () => {
+  store([car(1, { options: fullList() })], [picky, a4]);
+  await setUp(document);
+  expect(shown('no-cars')).toBe(false);
+
+  choose('two');
+  expect(shown('no-cars')).toBe(true);
+  choose('one');
+  expect(shown('no-cars')).toBe(false);
+});
+
+const troubles = () => ['unreadable', 'unsaved'].filter(shown).map((id) => byId(id).textContent);
+
+const readMessage = (date: string) =>
+  `Some cars on Sytner couldn't be read since ${date}. The site may have changed.`;
+
+test.each([
+  ['cards', { cardsSince: now - 2 * day, carPagesSince: null }, '29 December 2026'],
+  ['car pages', { cardsSince: null, carPagesSince: now - day }, '30 December 2026'],
+  ['both, from the first', { cardsSince: now, carPagesSince: now - 3 * day }, '28 December 2026'],
+])("says since when %s couldn't be read", async (_, readTrouble, date) => {
+  store([car(1)]);
+  stored.readTrouble = readTrouble;
+  await setUp(document);
+
+  expect(troubles()).toEqual([readMessage(date)]);
+});
+
+test("says since when new cars couldn't be saved, until a save works", async () => {
+  store([car(1)]);
+  stored.readTrouble = { savingSince: now - 2 * day };
+  await setUp(document);
+  expect(troubles()).toEqual(["Couldn't save new cars since 29 December 2026"]);
+
+  stored.readTrouble = { savingSince: null };
+  changed({ readTrouble: {} }, 'local');
+  await vi.waitFor(() => expect(troubles()).toEqual([]));
+});
+
+test('says nothing of troubles when there are none, or what is stored is broken', async () => {
+  store([car(1)]);
+  stored.readTrouble = { cardsSince: 'yesterday', carPagesSince: null, savingSince: true };
+  await setUp(document);
+
+  expect(troubles()).toEqual([]);
+});
+
+test.each([
+  [6 * day, []],
+  [7 * day - 1, []],
+  [7 * day, ['Not seen for 7 days, may be sold']],
+  [29 * day + day / 2, ['Not seen for 29 days, may be sold']],
+])('notes a car that may be sold, unseen for %i ms', async (unseen, notes) => {
+  store([car(1, { lastSeenAt: now - unseen })]);
+  await setUp(document);
+
+  expect(texts(articles()[0]!, '.note')).toEqual(notes);
+});

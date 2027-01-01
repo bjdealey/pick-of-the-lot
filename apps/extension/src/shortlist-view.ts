@@ -18,6 +18,24 @@ const inFigures = (n: number) => n.toLocaleString('en-GB');
 const dateOf = (at: number) =>
   new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
+const dayMs = 24 * 60 * 60 * 1000;
+
+/** After this many days without being seen, a car may well have been sold. */
+const maySoldAfterDays = 7;
+
+/** The note for a car that may be sold, or false for one that was seen not long ago. */
+function unseenNote(car: Car, now: number): string | false {
+  const days = Math.floor((now - car.lastSeenAt) / dayMs);
+  return days >= maySoldAfterDays && `Not seen for ${days} days, may be sold`;
+}
+
+/** Puts the text in the paragraph, which is hidden without one. */
+function tell(paragraph: HTMLElement, text: string): void {
+  // Left alone when it says the same, so that a screen reader doesn't read it out again.
+  if (paragraph.textContent !== text) paragraph.textContent = text;
+  paragraph.hidden = text === '';
+}
+
 /** Whether a stored car belongs on the list. One that doesn't may still be compared with on price. */
 const isListed = (car: Car, now: number) =>
   car.goneAt === null && !car.removedByUser && seenLately(car.lastSeenAt, now);
@@ -38,6 +56,11 @@ export async function setUp(page: Document): Promise<void> {
   const filter = find<HTMLSelectElement>(page, '#model');
   const status = find(page, '#status');
   const settingsButton = find<HTMLButtonElement>(page, '#open-settings');
+  const addModelButton = find<HTMLButtonElement>(page, '#add-model');
+  const noModels = find<HTMLElement>(page, '#no-models');
+  const noCars = find<HTMLElement>(page, '#no-cars');
+  const unreadable = find<HTMLElement>(page, '#unreadable');
+  const unsaved = find<HTMLElement>(page, '#unsaved');
 
   let models: SavedModel[] = [];
   let ranked: Ranked[] = [];
@@ -75,6 +98,7 @@ export async function setUp(page: Document): Promise<void> {
       missing.length > 0 && `Missing: ${missing.join(', ')}`,
       car.exDemo && 'Ex-demonstrator',
       car.reserved && 'Reserved',
+      unseenNote(car, Date.now()),
     ];
     const reasons = element('ul');
     reasons.setAttribute('aria-label', 'Reasons');
@@ -109,6 +133,8 @@ export async function setUp(page: Document): Promise<void> {
     const hidden = shown.filter(({ judgement }) => judgement.hidden);
     list.replaceChildren(...shown.filter(({ judgement }) => !judgement.hidden).map(item));
     hiddenList.replaceChildren(...hidden.map(item));
+    noModels.hidden = models.length > 0;
+    noCars.hidden = models.length === 0 || shown.length > 0;
 
     const counted = `${inFigures(hidden.length)} ${hidden.length === 1 ? 'car' : 'cars'}`;
     hiddenButton.textContent = `${counted} hidden: missing a must-have`;
@@ -152,6 +178,17 @@ export async function setUp(page: Document): Promise<void> {
       const listed = all.filter((car) => isListed(car, now));
       models = stored.models;
       ranked = rankCars(listed, models, all, stored.settings, now);
+      const { unreadableSince, savingSince } = stored.trouble;
+      tell(
+        unreadable,
+        unreadableSince === null
+          ? ''
+          : `Some cars on Sytner couldn't be read since ${dateOf(unreadableSince)}. The site may have changed.`,
+      );
+      tell(
+        unsaved,
+        savingSince === null ? '' : `Couldn't save new cars since ${dateOf(savingSince)}`,
+      );
     } catch {
       if (mine === latest) {
         status.textContent = "Your cars couldn't be read. Reload this page to try again.";
@@ -163,11 +200,13 @@ export async function setUp(page: Document): Promise<void> {
     showCars();
   }
 
-  settingsButton.addEventListener('click', () => {
+  const openSettings = () => {
     chrome.runtime.openOptionsPage().catch(() => {
       status.textContent = "Settings couldn't be opened.";
     });
-  });
+  };
+  settingsButton.addEventListener('click', openSettings);
+  addModelButton.addEventListener('click', openSettings);
   filter.addEventListener('change', showCars);
   hiddenButton.addEventListener('click', () => {
     const show = !wantsHidden();
@@ -176,7 +215,8 @@ export async function setUp(page: Document): Promise<void> {
   });
   // Such as a car that is seen while browsing, or a model that is changed in Settings.
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.cars || changes.models || changes.settings)) void refresh();
+    if (area !== 'local') return;
+    if (changes.cars || changes.models || changes.settings || changes.readTrouble) void refresh();
   });
 
   await refresh();
