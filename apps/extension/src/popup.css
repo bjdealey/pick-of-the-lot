@@ -479,6 +479,20 @@ main {
   display: none;
 }
 
+/* The make and model fields, laid out as the panel is. */
+#model-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(2 * var(--step));
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(2 * var(--step));
+}
+
 /* Why a field can't be saved. Empty, it takes no room. */
 .why {
   font-weight: 700;

@@ -49,6 +49,38 @@
           </p>
           <ul id="seen-models" aria-label="Models seen on Sytner"></ul>
           <p id="no-match" role="status"></p>
+          <p id="none-seen" hidden>
+            Open a search on Sytner to see its models here.
+            <a href="https://www.sytner.co.uk/search" target="_blank" rel="noopener noreferrer"
+              >Search on Sytner</a
+            >
+          </p>
+          <button
+            type="button"
+            id="type-model"
+            aria-expanded="false"
+            aria-controls="model-form"
+            disabled
+          >
+            Type a model instead
+          </button>
+          <!-- novalidate: the script says why a model can't be saved, in text tied to its field. -->
+          <form id="model-form" novalidate aria-label="Type a model" hidden>
+            <p>
+              <label for="make">Make</label>
+              <input id="make" autocomplete="off" aria-describedby="make-why" disabled />
+            </p>
+            <p class="why" id="make-why"></p>
+            <p>
+              <label for="model">Model</label>
+              <input id="model" autocomplete="off" aria-describedby="model-why" disabled />
+            </p>
+            <p class="why" id="model-why"></p>
+            <p class="buttons">
+              <button class="primary" id="model-save" disabled>Add model</button>
+              <button type="button" id="model-cancel">Cancel</button>
+            </p>
+          </form>
           <p id="models-status" role="status"></p>
         </section>
         <!-- novalidate: the script says why a number can't be saved, in text tied to its field. -->

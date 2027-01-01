@@ -1,10 +1,10 @@
 import { asWords, modelLimits, type SavedModel } from '@pick-of-the-lot/shared';
-import { find, maker, send } from './page.ts';
+import { find, maker, say, send } from './page.ts';
 import type { OpenedPopup } from './popup-view.ts';
 import { readModels, type SeenModel } from './stored.ts';
 
-// The Models part of the popup's Setup: the saved models, of which one can be open, and a field that finds those
-// that were seen on Sytner. Pressing one of those saves it.
+// The Models part of the popup's Setup: the saved models, of which one can be open, a field that finds those
+// that were seen on Sytner, and fields for any other. Pressing a seen one saves it.
 
 const mostOffered = 8;
 
@@ -32,7 +32,7 @@ function matching(seen: SeenModel[], saved: SavedModel[], typed: string): SeenMo
     .slice(0, mostOffered);
 }
 
-/** Fills the Models part in, and saves what is pressed. The open model and the text in the field are kept. */
+/** Fills the Models part in, and saves what is pressed or typed. The open model and unsaved text are kept. */
 export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup): Promise<void> {
   const list = find<HTMLUListElement>(page, '#models');
   const none = find<HTMLElement>(page, '#no-models');
@@ -40,12 +40,23 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
   const search = find<HTMLInputElement>(page, '#model-search');
   const offers = find<HTMLUListElement>(page, '#seen-models');
   const noMatch = find(page, '#no-match');
+  const noneSeen = find<HTMLElement>(page, '#none-seen');
+  const typeButton = find<HTMLButtonElement>(page, '#type-model');
+  const form = find<HTMLFormElement>(page, '#model-form');
+  const make = find<HTMLInputElement>(page, '#make');
+  const model = find<HTMLInputElement>(page, '#model');
+  const saveButton = find<HTMLButtonElement>(page, '#model-save');
+  const cancelButton = find<HTMLButtonElement>(page, '#model-cancel');
   const status = find(page, '#models-status');
 
   let models: SavedModel[] = [];
   let seen: SeenModel[] = [];
   /** The id of the open model. One that has gone opens nothing. */
   let open = view.setup.openModelId;
+  /** Whether the typed fields are open. Not yet known: they are when nothing was seen, or they hold text. */
+  let typing: boolean | undefined;
+  /** The typed model's id stays until it's saved or cancelled, so that a second try can't add it twice. */
+  let newId: string = crypto.randomUUID();
   let busy = false;
 
   const { element, action } = maker(page);
@@ -97,7 +108,7 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
     button.addEventListener('click', (event) => {
       // The second press of a double click. The list has moved, so it may be on another model.
       if (event.detail > 1) return;
-      void add(one);
+      void add(crypto.randomUUID(), one, [search]);
     });
     const item = element('li');
     item.append(button);
@@ -125,6 +136,12 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
       !isFull && search.value.trim() && offered.length === 0
         ? 'No model seen on Sytner matches.'
         : '';
+    noneSeen.hidden = isFull || seen.length > 0;
+    typing ??= seen.length === 0 || Boolean(make.value || model.value);
+    form.hidden = isFull || !typing;
+    typeButton.disabled = isFull;
+    typeButton.setAttribute('aria-expanded', String(!form.hidden));
+    make.disabled = model.disabled = saveButton.disabled = false;
     if (key) (buttonOf(key) ?? search).focus();
   }
 
@@ -140,23 +157,34 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
     return true;
   }
 
-  /** Saves a seen model, and opens it. Presses that come while it's being saved do nothing. */
-  async function add(one: SeenModel): Promise<void> {
+  /** Empties a field, and what was kept of it. */
+  function clear(field: HTMLInputElement): void {
+    field.value = '';
+    drafts.drop(field.id);
+  }
+
+  /**
+   * Saves a new model, opens it, and empties the fields that it came from. Presses that come while it's being
+   * saved do nothing. `added` is told as soon as it's saved.
+   */
+  async function add(
+    id: string,
+    one: SeenModel,
+    fields: HTMLInputElement[],
+    added: () => void = () => {},
+  ): Promise<void> {
     if (busy) return;
     busy = true;
     status.textContent = '';
-    const typed = search.value;
-    const id = crypto.randomUUID();
+    const sent = fields.map((field) => ({ field, text: field.value }));
     const saved = await send({ type: 'save-model', model: { id, ...one, mustHaves: [] } });
     if (!saved) {
       status.textContent = "Couldn't save. Nothing was changed.";
     } else {
       keepOpen(id);
       // What was typed since then stays.
-      if (search.value === typed) {
-        search.value = '';
-        drafts.drop(search.id);
-      }
+      for (const { field, text } of sent) if (field.value === text) clear(field);
+      added();
       if (await refresh()) {
         status.textContent = `Added ${nameOf(one)}.`;
         buttonOf(id)?.focus();
@@ -164,6 +192,50 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
     }
     busy = false;
   }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (busy) return;
+    status.textContent = '';
+    const typed = { make: make.value.trim(), model: model.value.trim() };
+    say(make, typed.make ? '' : 'Enter a make.');
+    say(model, typed.model ? '' : 'Enter a model.');
+    if (!typed.make || !typed.model) {
+      (typed.make ? model : make).focus();
+      status.textContent = 'Not saved.';
+      return;
+    }
+    void add(newId, typed, [make, model], () => {
+      newId = crypto.randomUUID();
+      typing = undefined;
+    });
+  });
+
+  for (const field of [make, model]) {
+    field.addEventListener('input', () => {
+      status.textContent = '';
+      if (field.value) drafts.keep(field.id, field.value);
+      else drafts.drop(field.id);
+    });
+  }
+
+  typeButton.addEventListener('click', () => {
+    typing = !typing;
+    show();
+  });
+
+  cancelButton.addEventListener('click', () => {
+    if (busy) return;
+    for (const field of [make, model]) {
+      clear(field);
+      say(field, '');
+    }
+    status.textContent = '';
+    newId = crypto.randomUUID();
+    typing = undefined;
+    show();
+    typeButton.focus();
+  });
 
   search.addEventListener('input', () => {
     // What the popup said is no longer true of what is being typed.
@@ -178,6 +250,6 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
     if (area === 'local' && (changes.models || changes.seenModels)) void refresh();
   });
 
-  search.value = drafts.get(search.id) ?? '';
+  for (const field of [search, make, model]) field.value = drafts.get(field.id) ?? '';
   await refresh();
 }
