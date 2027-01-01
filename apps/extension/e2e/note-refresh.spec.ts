@@ -13,15 +13,21 @@ const verdictsIn = (page: Page) => noteIn(page).getByRole('status').getByRole('l
 const mileageIn = (page: Page) => verdictsIn(page).nth(2);
 const askFor = "Reload this page to read this car's options";
 
-/** Follows a model in Settings, and closes it. */
+/** Follows a model in the popup's Setup, which it opens on with no saved model, and closes it. */
 async function follow(extension: Extension): Promise<void> {
-  const settings = await extension.open('settings.html');
-  const form = settings.getByRole('form', { name: 'Add a model' });
-  await form.getByRole('combobox', { name: 'Make' }).fill('BMW');
-  await form.getByRole('combobox', { name: 'Model' }).fill('X5');
+  const popup = await extension.open('popup.html');
+  // Until the models are read, it isn't known whether the fields for a typed one are open.
+  await expect(popup.getByRole('searchbox')).toBeEnabled();
+  const form = popup.getByRole('form', { name: 'Type a model' });
+  // They are when no model has been seen.
+  if (await form.isHidden()) {
+    await popup.getByRole('button', { name: 'Type a model instead' }).click();
+  }
+  await form.getByRole('textbox', { name: 'Make' }).fill('BMW');
+  await form.getByRole('textbox', { name: 'Model' }).fill('X5');
   await form.getByRole('button', { name: 'Add model' }).click();
-  await expect(settings.getByRole('list', { name: 'Models' })).toContainText('BMW X5');
-  await settings.close();
+  await expect(popup.getByRole('list', { name: 'Models', exact: true })).toContainText('BMW X5');
+  await popup.close();
 }
 
 /** Opens the popup on its Setup screen, and returns what saves mileage numbers there. */

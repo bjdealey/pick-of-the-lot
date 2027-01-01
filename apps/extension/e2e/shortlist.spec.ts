@@ -191,12 +191,11 @@ test('orders and narrows the rows, and brings both back when the popup opens aga
   await expect(titlesIn(again)).toHaveText(['Audi A4 SALOON Car 4']);
 });
 
-test('has a Settings button that opens Settings', async ({ extension }) => {
-  const shortlist = await extension.open('shortlist.html');
-  const [settings] = await Promise.all([
-    extension.context.waitForEvent('page'),
-    shortlist.getByRole('button', { name: 'Settings' }).click(),
-  ]);
+test('has a Setup button that opens Setup', async ({ extension }) => {
+  await save(extension, { models: [x5] });
+  const popup = await extension.open('popup.html');
 
-  await expect(settings.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  await popup.getByRole('button', { name: 'Setup', exact: true }).click();
+
+  await expect(popup.getByRole('heading', { level: 2, name: 'Setup' })).toBeVisible();
 });

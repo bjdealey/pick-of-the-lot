@@ -20,7 +20,7 @@ vi.mock('@pick-of-the-lot/shared', async (original) => {
 });
 
 const own = 'chrome-extension://ourid/';
-const page = { id: 'ourid', url: `${own}settings.html` };
+const page = { id: 'ourid', url: `${own}popup.html` };
 const invalid = { ok: false, error: 'invalid' };
 const failed = { ok: false, error: 'storage' };
 

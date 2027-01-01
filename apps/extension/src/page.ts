@@ -1,6 +1,6 @@
 import type { Answer, Car } from '@pick-of-the-lot/shared';
 
-// What the extension's own pages share.
+// What the parts of the popup share.
 
 export function find<Found extends Element>(page: Document, selector: string): Found {
   const found = page.querySelector<Found>(selector);

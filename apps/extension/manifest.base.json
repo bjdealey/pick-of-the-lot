@@ -4,8 +4,8 @@
   "description": "Browser extension that ranks used cars on sytner.co.uk by must-have options, mileage for age, and price for spec",
   "minimum_chrome_version": "120",
   "icons": { "128": "icon-128.png" },
-  "action": { "default_title": "Pick of the Lot" },
+  "action": { "default_title": "Pick of the Lot", "default_popup": "popup.html" },
   "background": { "service_worker": "worker.js", "type": "module" },
-  "options_ui": { "page": "settings.html", "open_in_tab": true },
+  "options_ui": { "page": "popup.html", "open_in_tab": true },
   "content_scripts": [{ "js": ["content.js"], "run_at": "document_idle" }]
 }

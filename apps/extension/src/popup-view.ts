@@ -2,7 +2,8 @@ import { isCarId, type CarId, type Order } from '@pick-of-the-lot/shared';
 import { fieldsOf, isText, readModels } from './stored.ts';
 
 // Keeps and restores where the user was in the popup: `popupView`, in session storage, which the popup alone
-// writes. The browser closes a popup without a warning, so the whole view is written at each change.
+// writes. The browser closes a popup without a warning, so the whole view is written at each change. The page can
+// be open in a tab too, and then the one that was used last decides what is kept.
 // https://developer.chrome.com/docs/extensions/reference/api/storage#property-session
 
 const screens = ['shortlist', 'compare', 'setup'] as const;
@@ -116,12 +117,58 @@ async function write(view: PopupView): Promise<void> {
   }
 }
 
-/** Takes each change to the view that the popup opened with, and writes the whole of it, without waiting. */
-export function keeperOf(opened: PopupView): (change: ViewChange) => void {
+/** Asked before each write of the view: false when this page isn't to make it. */
+export type MayKeep = (view: PopupView) => boolean;
+
+/** What a person does to a page that they use. */
+const uses = ['pointerdown', 'keydown', 'wheel', 'click', 'input', 'change'];
+/** The most of a page's own writes that are remembered until storage tells of them. */
+const mostUnheard = 20;
+
+/** The same text for the same view. Storage may give the fields back in another order. */
+const textOf = (view: unknown) =>
+  JSON.stringify(view, (_name, value: unknown) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort())
+      : value,
+  );
+
+/**
+ * With the popup open and the page also in a tab, both keep the view, and the last one used decides what is
+ * restored. A page also writes with nothing done to it, such as to drop the tick of a car that the other one
+ * removed. So once another page has written, this one keeps nothing until it's used again.
+ */
+export function whileInUse(page: EventTarget): MayKeep {
+  /** What this page has written, and storage hasn't told of yet. */
+  let unheard: string[] = [];
+  let anotherWrote = false;
+  chrome.storage.session.onChanged.addListener(({ popupView }) => {
+    if (!popupView) return;
+    const at = unheard.indexOf(textOf(popupView.newValue));
+    if (at < 0) anotherWrote = true;
+    else unheard = unheard.slice(at + 1);
+  });
+  // Before the page's own listeners, which keep what was done.
+  for (const type of uses) page.addEventListener(type, () => (anotherWrote = false), true);
+  return (view) => {
+    if (anotherWrote) return false;
+    unheard = [...unheard, textOf(view)].slice(-mostUnheard);
+    return true;
+  };
+}
+
+/**
+ * Takes each change to the view that the popup opened with, and writes the whole of it, without waiting. A change
+ * that it may not write yet goes with the next one that it may.
+ */
+export function keeperOf(
+  opened: PopupView,
+  mayKeep: MayKeep = () => true,
+): (change: ViewChange) => void {
   let view = opened;
   return (change) => {
     view = parsePopupView({ ...view, ...change, setup: { ...view.setup, ...change.setup } });
-    void write(view);
+    if (mayKeep(view)) void write(view);
   };
 }
 

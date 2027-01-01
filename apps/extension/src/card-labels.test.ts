@@ -172,7 +172,7 @@ test('puts the labels after all that a card has, and moves nothing', async () =>
   });
 });
 
-test('shows a name from Settings as text, never as markup', async () => {
+test('shows a name from Setup as text, never as markup', async () => {
   const name = '<img src="x" onerror="alert(1)">';
   labelled = { [idOf(1)]: [{ kind: 'not-listed', name, more: 0 }] };
   show(card(1));

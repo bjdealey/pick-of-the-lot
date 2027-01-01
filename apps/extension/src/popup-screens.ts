@@ -4,6 +4,7 @@ import {
   keeperOf,
   readPopupView,
   scrollOf,
+  type MayKeep,
   type OpenedPopup,
   type Screen,
   type Scroll,
@@ -87,9 +88,9 @@ export interface OpenedScreens extends OpenedPopup {
  * Opens the popup where it was left, or at its usual place. Nothing is shown until that is known. Returns what
  * the screens need to restore and keep their parts of the view.
  */
-export async function openPopup(page: Document): Promise<OpenedScreens> {
+export async function openPopup(page: Document, mayKeep?: MayKeep): Promise<OpenedScreens> {
   const view = await readPopupView();
-  const keep = keeperOf(view);
+  const keep = keeperOf(view, mayKeep);
   const place = placeOfShortlist(page, scrollOf(view, keep));
   setUp(page, (screen) => {
     keep({ screen });

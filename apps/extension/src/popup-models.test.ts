@@ -110,7 +110,7 @@ function button(name: string): HTMLButtonElement {
   return found;
 }
 
-/** Opens the popup's Setup as an opening popup does, with what was kept of it. In place of the old page. */
+/** Opens the popup's Setup as an opening popup does, with what was kept of it. */
 async function openSetup(): Promise<void> {
   document.body.innerHTML = bodyOf(html);
   showScreen(document, 'setup');
