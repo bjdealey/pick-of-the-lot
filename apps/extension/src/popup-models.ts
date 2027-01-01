@@ -1,10 +1,12 @@
 import { asWords, modelLimits, type SavedModel } from '@pick-of-the-lot/shared';
 import { find, maker, say, send } from './page.ts';
+import { openModelPart } from './popup-open-model.ts';
 import type { OpenedPopup } from './popup-view.ts';
 import { readModels, type SeenModel } from './stored.ts';
 
 // The Models part of the popup's Setup: the saved models, of which one can be open, a field that finds those
-// that were seen on Sytner, and fields for any other. Pressing a seen one saves it.
+// that were seen on Sytner, and fields for any other. Pressing a seen one saves it. What is in the open model
+// is in popup-open-model.ts.
 
 const mostOffered = 8;
 
@@ -61,6 +63,24 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
 
   const { element, action } = maker(page);
 
+  /** Does one change at a time: a press that comes while something is being saved does nothing. */
+  async function alone(change: () => Promise<void>): Promise<void> {
+    if (busy) return;
+    busy = true;
+    await change();
+    busy = false;
+  }
+
+  const openModel = openModelPart(page, {
+    drafts,
+    alone,
+    busy: () => busy,
+    tell: (words) => (status.textContent = words),
+    refresh,
+    placeOf: (id) => models.findIndex((saved) => saved.id === id),
+    removed,
+  });
+
   /** The button in either list that has this key. */
   const buttonOf = (key: string) =>
     [list, offers]
@@ -70,14 +90,6 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
   function keepOpen(id: string | null): void {
     open = id;
     keep({ setup: { openModelId: id } });
-  }
-
-  function mustHavesOf(saved: SavedModel): HTMLElement {
-    if (saved.mustHaves.length === 0) return element('p', 'No must-haves yet.');
-    const names = element('ul');
-    names.setAttribute('aria-label', `Must-haves of ${nameOf(saved)}`);
-    names.append(...saved.mustHaves.map(({ name }) => element('li', name)));
-    return names;
   }
 
   function savedItem(saved: SavedModel): HTMLLIElement {
@@ -92,12 +104,8 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
     const row = element('li');
     row.append(button);
     if (saved.id === open) {
-      const panel = element('div');
-      panel.id = 'open-model';
-      panel.className = 'open-model';
-      panel.append(mustHavesOf(saved));
-      button.setAttribute('aria-controls', panel.id);
-      row.append(panel);
+      button.setAttribute('aria-controls', openModel.panel.id);
+      row.append(openModel.panel);
     }
     return row;
   }
@@ -108,7 +116,7 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
     button.addEventListener('click', (event) => {
       // The second press of a double click. The list has moved, so it may be on another model.
       if (event.detail > 1) return;
-      void add(crypto.randomUUID(), one, [search]);
+      void alone(() => add(crypto.randomUUID(), one, [search]));
     });
     const item = element('li');
     item.append(button);
@@ -116,14 +124,19 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
   }
 
   function show(): void {
-    // Both lists are made again, so the focus goes back to the same button.
+    // Both lists are made again, so the focus goes back to the same button, or to where it was in the open model.
     const focused = page.activeElement as HTMLElement | null;
+    const inPanel = openModel.panel.contains(focused);
     const inLists = list.contains(focused) || offers.contains(focused);
     const key = inLists ? focused?.dataset.key : undefined;
 
     const isFull = models.length >= modelLimits.models;
     const offered = isFull ? [] : matching(seen, models, search.value);
     list.replaceChildren(...models.map(savedItem));
+    const opened = models.find((saved) => saved.id === open);
+    // With no model open it was left out of the new list.
+    if (!opened) list.after(openModel.panel);
+    openModel.show(opened);
     offers.replaceChildren(...offered.map(offerItem));
     none.hidden = models.length > 0;
     search.disabled = isFull;
@@ -143,6 +156,7 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
     typeButton.setAttribute('aria-expanded', String(!form.hidden));
     make.disabled = model.disabled = saveButton.disabled = false;
     if (key) (buttonOf(key) ?? search).focus();
+    else if (inPanel) (focused?.closest('[hidden]') ? search : focused)?.focus();
   }
 
   /** Reads what is stored, and shows it. False: it can't be read, and the popup says so. */
@@ -153,8 +167,19 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
       status.textContent = "Your models couldn't be read. Close this and open it again.";
       return false;
     }
+    openModel.dropGone(models);
     show();
     return true;
+  }
+
+  /** After a model has gone: says so, and moves to the one in its place, or before it, or to the way to add one. */
+  async function removed(saved: SavedModel, at: number): Promise<void> {
+    keepOpen(null);
+    if (!(await refresh())) return;
+    status.textContent = `Removed ${nameOf(saved)}.`;
+    const near = models[at] ?? models[at - 1];
+    const next = near ? buttonOf(near.id) : form.hidden ? search : make;
+    next?.focus();
   }
 
   /** Empties a field, and what was kept of it. */
@@ -163,18 +188,13 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
     drafts.drop(field.id);
   }
 
-  /**
-   * Saves a new model, opens it, and empties the fields that it came from. Presses that come while it's being
-   * saved do nothing. `added` is told as soon as it's saved.
-   */
+  /** Saves a new model, opens it, and empties the fields that it came from. `added` is told as soon as it's saved. */
   async function add(
     id: string,
     one: SeenModel,
     fields: HTMLInputElement[],
     added: () => void = () => {},
   ): Promise<void> {
-    if (busy) return;
-    busy = true;
     status.textContent = '';
     const sent = fields.map((field) => ({ field, text: field.value }));
     const saved = await send({ type: 'save-model', model: { id, ...one, mustHaves: [] } });
@@ -190,7 +210,6 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
         buttonOf(id)?.focus();
       }
     }
-    busy = false;
   }
 
   form.addEventListener('submit', (event) => {
@@ -205,10 +224,12 @@ export async function setUp(page: Document, { view, keep, drafts }: OpenedPopup)
       status.textContent = 'Not saved.';
       return;
     }
-    void add(newId, typed, [make, model], () => {
-      newId = crypto.randomUUID();
-      typing = undefined;
-    });
+    void alone(() =>
+      add(newId, typed, [make, model], () => {
+        newId = crypto.randomUUID();
+        typing = undefined;
+      }),
+    );
   });
 
   for (const field of [make, model]) {

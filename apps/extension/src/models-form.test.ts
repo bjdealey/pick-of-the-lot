@@ -4,8 +4,7 @@ import { join } from 'node:path';
 import type { SavedModel } from '@pick-of-the-lot/shared';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { onMessage } from './messages.ts';
-import { setUp } from './models-form.ts';
-import { setUp as setUpPopup } from './popup-models.ts';
+import { setUp } from './popup-models.ts';
 import { showScreen } from './popup-screens.ts';
 import { draftsOf, keeperOf, parsePopupView } from './popup-view.ts';
 
@@ -22,11 +21,10 @@ const own = 'chrome-extension://abc/';
 /** What the worker answers, from a page of the extension. */
 const worker = (message: unknown) =>
   new Promise((done) => {
-    onMessage(message, { id: 'abc', url: `${own}settings.html` }, done);
+    onMessage(message, { id: 'abc', url: `${own}popup.html` }, done);
   });
 
-const html = readFileSync(join(import.meta.dirname, 'settings.html'), 'utf8');
-const popupHtml = readFileSync(join(import.meta.dirname, 'popup.html'), 'utf8');
+const html = readFileSync(join(import.meta.dirname, 'popup.html'), 'utf8');
 const bodyOf = (page: string) => new DOMParser().parseFromString(page, 'text/html').body.innerHTML;
 
 /** What the popup last kept of where it was, in session storage. */
@@ -64,35 +62,61 @@ const a4: SavedModel = {
 };
 const ten = Array.from({ length: 10 }, (_, n) => ({ ...x5, id: `m${n}`, model: `X${n}` }));
 
+/** A stored car of this model, seen just now. */
+const carOf = ({ make, model }: SavedModel) => ({
+  make,
+  model,
+  price: 20_000,
+  lastSeenAt: Date.now(),
+});
+const x5Car = '11111111-1111-4111-8111-111111111111';
+const a4Car = '22222222-2222-4222-8222-222222222222';
+const storedCars = () => Object.keys((stored.cars ?? {}) as Record<string, unknown>);
+
 const byId = <Found extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as Found;
 const make = () => byId<HTMLInputElement>('make');
 const model = () => byId<HTMLInputElement>('model');
 const form = () => byId('model-form');
 const submit = () => byId<HTMLButtonElement>('model-save');
-const cancelEditing = () => byId<HTMLButtonElement>('model-cancel');
+const cancelTyping = () => byId<HTMLButtonElement>('model-cancel');
 const status = () => byId('models-status').textContent;
-const heading = () => byId('model-form-heading').textContent;
 const typeInstead = () => byId<HTMLButtonElement>('type-model');
 const noneSeen = () => byId('none-seen');
 const drafts = () => parsePopupView(kept).setup.drafts;
 
+/** Whether it can be seen: neither it nor what holds it is hidden. */
+const shown = (element: Element) => !element.closest('[hidden]');
+
+// What is in the open model.
+const editForm = () => byId<HTMLFormElement>('edit-form');
+const editName = () => editForm().getAttribute('aria-label');
+const editMake = () => byId<HTMLInputElement>('edit-make');
+const editModel = () => byId<HTMLInputElement>('edit-model');
+const editSave = () => byId<HTMLButtonElement>('edit-save');
+const cancelEditing = () => byId<HTMLButtonElement>('edit-cancel');
+/** The question about removing, as a screen reader gives it: none while it's hidden. */
+const questions = () =>
+  [...byId('models').querySelectorAll('[role="group"]')]
+    .filter(shown)
+    .map((group) => byId(group.getAttribute('aria-labelledby')!).textContent);
+
 /** The button in the list with this name, as a screen reader gives it. */
 function button(name: string): HTMLButtonElement {
-  const found = [...byId('models').querySelectorAll('button')].find(
-    (each) => (each.getAttribute('aria-label') ?? each.textContent) === name,
-  );
+  const found = [...byId('models').querySelectorAll('button')]
+    .filter(shown)
+    .find((each) => (each.getAttribute('aria-label') ?? each.textContent.trim()) === name);
   if (!found) throw new Error(`there is no button ${name}`);
   return found;
 }
 
 /** Opens the popup's Setup as an opening popup does, with what was kept of it. In place of the old page. */
 async function openSetup(): Promise<void> {
-  document.body.innerHTML = bodyOf(popupHtml);
+  document.body.innerHTML = bodyOf(html);
   showScreen(document, 'setup');
   const view = parsePopupView(kept);
   const keeper = keeperOf(view);
-  await setUpPopup(document, { view, keep: keeper, drafts: draftsOf(view, keeper) });
+  await setUp(document, { view, keep: keeper, drafts: draftsOf(view, keeper) });
 }
 
 const search = () => byId<HTMLInputElement>('model-search');
@@ -100,7 +124,7 @@ const noMatch = () => byId('no-match').textContent;
 const offers = () => [...byId('seen-models').querySelectorAll('button')];
 const offered = () => offers().map((each) => each.textContent);
 const offer = (name: string) => offers().find((each) => each.textContent === name)!;
-const savedButtons = () => [...byId('models').querySelectorAll('button')];
+const savedButtons = () => [...byId('models').querySelectorAll<HTMLButtonElement>('li > button')];
 const saved = () => savedButtons().map((each) => each.textContent);
 const savedButton = (name: string) => savedButtons().find((each) => each.textContent === name)!;
 /** The names of the saved models that are open. */
@@ -110,7 +134,11 @@ const opened = () =>
     .map((each) => each.textContent);
 const addedIds = () => sent().map((message) => (message as { model: SavedModel }).model.id);
 
-const names = () => [...byId('models').querySelectorAll('li span')].map((each) => each.textContent);
+/** Opens the popup's Setup, and in it the saved model of this name. */
+async function openModel(name: string): Promise<void> {
+  await openSetup();
+  savedButton(name).click();
+}
 
 function type(field: HTMLInputElement, text: string): void {
   field.value = text;
@@ -152,10 +180,13 @@ test('has an empty form and no list when nothing is saved', async () => {
 
 test('lists the saved models, each with buttons that name it', async () => {
   stored = { models: [x5, a4] };
-  await setUp(document);
-  expect(names()).toEqual(['BMW X5', 'Audi A4']);
+  await openModel('BMW X5');
+  expect(saved()).toEqual(['BMW X5', 'Audi A4']);
   expect(byId('no-models').hidden).toBe(true);
   button('Edit BMW X5');
+  button('Remove BMW X5');
+  savedButton('Audi A4').click();
+  button('Edit Audi A4');
   button('Remove Audi A4');
 });
 
@@ -222,37 +253,44 @@ test.each([
 
 test('edits a model, keeping its id and must-haves', async () => {
   stored = { models: [x5, a4] };
-  await setUp(document);
+  await openModel('Audi A4');
+  expect(shown(editForm())).toBe(false);
   button('Edit Audi A4').click();
-  expect(heading()).toBe('Edit Audi A4');
-  expect(submit().textContent).toBe('Save changes');
-  expect(cancelEditing().hidden).toBe(false);
-  expect(make().value).toBe('Audi');
-  expect(model().value).toBe('A4');
-  expect(document.activeElement).toBe(make());
+  expect(shown(editForm())).toBe(true);
+  expect(editName()).toBe('Edit Audi A4');
+  expect(editSave().textContent).toBe('Save changes');
+  expect(shown(cancelEditing())).toBe(true);
+  expect(editMake().value).toBe('Audi');
+  expect(editModel().value).toBe('A4');
+  expect(document.activeElement).toBe(editMake());
 
-  type(model(), 'A6');
-  submit().click();
+  type(editModel(), ' A6 ');
+  editSave().click();
   await says('Saved.');
   expect(sent()).toEqual([{ type: 'save-model', model: { ...a4, model: 'A6' } }]);
-  expect(names()).toEqual(['BMW X5', 'Audi A6']);
-  expect(heading()).toBe('Add a model');
-  expect(make().value).toBe('');
+  expect(saved()).toEqual(['BMW X5', 'Audi A6']);
+  expect(opened()).toEqual(['Audi A6']);
+  expect(shown(editForm())).toBe(false);
+  expect(drafts()).toEqual({});
   expect(document.activeElement).toBe(button('Edit Audi A6'));
 });
 
 test('leaves a model as it was when editing is cancelled', async () => {
   stored = { models: [x5] };
-  await setUp(document);
+  await openModel('BMW X5');
   button('Edit BMW X5').click();
-  type(model(), 'X3');
+  type(editModel(), 'X3');
+  expect(drafts()).toEqual({ 'edit-model:one': 'X3' });
   cancelEditing().click();
-  expect(heading()).toBe('Add a model');
-  expect(cancelEditing().hidden).toBe(true);
-  expect(make().value).toBe('');
-  expect(model().value).toBe('');
+  expect(shown(editForm())).toBe(false);
+  expect(saved()).toEqual(['BMW X5']);
+  expect(drafts()).toEqual({});
   expect(document.activeElement).toBe(button('Edit BMW X5'));
   expect(sendMessage).not.toHaveBeenCalled();
+
+  button('Edit BMW X5').click();
+  expect(editMake().value).toBe('BMW');
+  expect(editModel().value).toBe('X5');
 });
 
 const failures = [
@@ -283,14 +321,16 @@ test.each(failures)('keeps what was typed when the worker %s', async (_, fail) =
 test.each(failures)('stays in the edit when the worker %s', async (_, fail) => {
   stored = { models: [x5] };
   fail();
-  await setUp(document);
+  await openModel('BMW X5');
   button('Edit BMW X5').click();
-  type(model(), 'X3');
-  submit().click();
+  type(editModel(), 'X3');
+  editSave().click();
   await says(failed);
-  expect(heading()).toBe('Edit BMW X5');
-  expect(model().value).toBe('X3');
-  expect(names()).toEqual(['BMW X5']);
+  expect(shown(editForm())).toBe(true);
+  expect(editName()).toBe('Edit BMW X5');
+  expect(editModel().value).toBe('X3');
+  expect(saved()).toEqual(['BMW X5']);
+  expect(drafts()).toEqual({ 'edit-model:one': 'X3' });
 });
 
 test('saves a seen model once, however fast it is pressed, and opens it', async () => {
@@ -327,99 +367,146 @@ test('takes the second press of a double click for the same one', async () => {
 });
 
 test('asks on the page before removing, and can be cancelled', async () => {
-  stored = { models: [x5, a4] };
-  await setUp(document);
+  stored = { models: [x5, a4], cars: { [x5Car]: carOf(x5) } };
+  await openModel('BMW X5');
+  expect(questions()).toEqual([]);
   button('Remove BMW X5').click();
 
-  const group = byId('models').querySelector('[role="group"]')!;
-  const question = byId(group.getAttribute('aria-labelledby')!);
-  expect(question.textContent).toBe('Remove BMW X5? Its cars are removed too.');
+  expect(questions()).toEqual(['Remove BMW X5? Its cars are removed too.']);
   expect(document.activeElement).toBe(button('Cancel'));
+  expect(button('Cancel').getAttribute('aria-describedby')).toBe('remove-question');
   expect(sendMessage).not.toHaveBeenCalled();
 
   button('Cancel').click();
-  expect(byId('models').querySelector('[role="group"]')).toBeNull();
+  expect(questions()).toEqual([]);
   expect(document.activeElement).toBe(button('Remove BMW X5'));
-  expect(names()).toEqual(['BMW X5', 'Audi A4']);
+  expect(saved()).toEqual(['BMW X5', 'Audi A4']);
+  expect(storedCars()).toEqual([x5Car]);
   expect(sendMessage).not.toHaveBeenCalled();
 });
 
 test('asks about one model at a time', async () => {
   stored = { models: [x5, a4] };
-  await setUp(document);
+  await openModel('BMW X5');
   button('Remove BMW X5').click();
+  savedButton('Audi A4').click();
+  expect(questions()).toEqual([]);
+  button('Edit Audi A4');
   button('Remove Audi A4').click();
-  expect(byId('models').querySelectorAll('[role="group"]')).toHaveLength(1);
-  button('Edit BMW X5');
+  expect(questions()).toEqual(['Remove Audi A4? Its cars are removed too.']);
 });
 
-test('removes a model once confirmed, and moves to the next one', async () => {
-  stored = { models: [x5, a4] };
-  await setUp(document);
+test('removes a model and its cars once confirmed, and moves to the next one', async () => {
+  stored = { models: [x5, a4], cars: { [x5Car]: carOf(x5), [a4Car]: carOf(a4) } };
+  await openModel('BMW X5');
   button('Remove BMW X5').click();
   button('Remove BMW X5').click();
   await says('Removed BMW X5.');
   expect(sent()).toEqual([{ type: 'remove-model', id: 'one' }]);
-  expect(names()).toEqual(['Audi A4']);
-  expect(document.activeElement).toBe(button('Edit Audi A4'));
+  expect(saved()).toEqual(['Audi A4']);
+  expect(opened()).toEqual([]);
+  expect(storedCars()).toEqual([a4Car]);
+  expect(parsePopupView(kept).setup.openModelId).toBeNull();
+  expect(document.activeElement).toBe(savedButton('Audi A4'));
 
+  savedButton('Audi A4').click();
   button('Remove Audi A4').click();
   button('Remove Audi A4').click();
   await says('Removed Audi A4.');
-  expect(names()).toEqual([]);
+  expect(saved()).toEqual([]);
+  expect(storedCars()).toEqual([]);
   expect(byId('no-models').hidden).toBe(false);
   expect(document.activeElement).toBe(make());
 });
 
 test('moves to the model before when the last one is removed', async () => {
   stored = { models: [x5, a4] };
-  await setUp(document);
+  await openModel('Audi A4');
   button('Remove Audi A4').click();
   button('Remove Audi A4').click();
   await says('Removed Audi A4.');
-  expect(document.activeElement).toBe(button('Edit BMW X5'));
+  expect(document.activeElement).toBe(savedButton('BMW X5'));
+});
+
+test('moves to the search field when the only model is removed, with models seen', async () => {
+  stored = { models: [x5], seenModels: [{ make: 'Audi', model: 'A4' }] };
+  await openModel('BMW X5');
+  button('Remove BMW X5').click();
+  button('Remove BMW X5').click();
+  await says('Removed BMW X5.');
+  expect(document.activeElement).toBe(search());
+});
+
+test('removes nothing on the second press of a double click', async () => {
+  stored = { models: [x5] };
+  await openModel('BMW X5');
+  button('Remove BMW X5').click();
+  // The question's buttons come where Remove was.
+  button('Remove BMW X5').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+  expect(sendMessage).not.toHaveBeenCalled();
+  expect(questions()).toHaveLength(1);
+});
+
+test('asks nothing on the second press of a double click on Edit', async () => {
+  stored = { models: [x5] };
+  await openModel('BMW X5');
+  button('Edit BMW X5').click();
+  // Remove moves to where Edit was.
+  const again = (kind: 'mousedown' | 'click') =>
+    button('Remove BMW X5').dispatchEvent(
+      new MouseEvent(kind, { bubbles: true, cancelable: true, detail: 2 }),
+    );
+  // Left to itself, the press would take the focus out of the field.
+  expect(again('mousedown')).toBe(false);
+  again('click');
+  expect(questions()).toEqual([]);
+  expect(document.activeElement).toBe(editMake());
 });
 
 test.each(failures)('keeps the question when removing and the worker %s', async (_, fail) => {
-  stored = { models: [x5] };
+  stored = { models: [x5], cars: { [x5Car]: carOf(x5) } };
   fail();
-  await setUp(document);
+  await openModel('BMW X5');
   button('Remove BMW X5').click();
   // As a keyboard or a mouse does: the focus is on the button that is pressed.
   button('Remove BMW X5').focus();
   button('Remove BMW X5').click();
   await says(failed);
-  expect(byId('models').querySelectorAll('li')).toHaveLength(1);
+  expect(saved()).toEqual(['BMW X5']);
+  expect(storedCars()).toEqual([x5Car]);
+  expect(questions()).toHaveLength(1);
   expect(document.activeElement).toBe(button('Remove BMW X5'));
   button('Cancel');
 });
 
-test('empties the form when the model being edited is removed', async () => {
+test('drops a half-typed edit when its model is removed', async () => {
   stored = { models: [x5] };
-  await setUp(document);
+  await openModel('BMW X5');
   button('Edit BMW X5').click();
+  type(editModel(), 'X3');
   button('Remove BMW X5').click();
   button('Remove BMW X5').click();
   await says('Removed BMW X5.');
-  expect(heading()).toBe('Add a model');
+  expect(shown(editForm())).toBe(false);
+  expect(drafts()).toEqual({});
   expect(make().value).toBe('');
   expect(model().value).toBe('');
 });
 
-// The question takes the place of the row's Edit button, which is where the focus goes next.
+// The question takes the place of the model's Edit and Remove buttons, and Edit is where the focus goes next.
 test.each([
   ['1 model', [x5]],
-  ['10 models, which hide the form', ten],
+  ['10 models, which take no other', ten],
 ])(
   'closes the question when editing that model is cancelled, with %s',
   async (_, models: SavedModel[]) => {
     const { model: name } = models[0]!;
     stored = { models };
-    await setUp(document);
+    await openModel(`BMW ${name}`);
     button(`Edit BMW ${name}`).click();
     button(`Remove BMW ${name}`).click();
     cancelEditing().click();
-    expect(byId('models').querySelector('[role="group"]')).toBeNull();
+    expect(questions()).toEqual([]);
     expect(document.activeElement).toBe(button(`Edit BMW ${name}`));
     expect(sendMessage).not.toHaveBeenCalled();
   },
@@ -427,28 +514,122 @@ test.each([
 
 test.each([
   ['1 model', [x5]],
-  ['10 models, which hide the form', ten],
+  ['10 models, which take no other', ten],
 ])('closes the question when that model is saved, with %s', async (_, models: SavedModel[]) => {
   const { model: name } = models[0]!;
   stored = { models };
-  await setUp(document);
+  await openModel(`BMW ${name}`);
   button(`Edit BMW ${name}`).click();
   button(`Remove BMW ${name}`).click();
-  type(model(), 'Z4');
-  submit().click();
+  type(editModel(), 'Z4');
+  editSave().click();
   await says('Saved.');
-  expect(byId('models').querySelector('[role="group"]')).toBeNull();
+  expect(questions()).toEqual([]);
   expect(document.activeElement).toBe(button('Edit BMW Z4'));
 });
 
-test('leaves the question about another model open when editing is cancelled', async () => {
+test('keeps a half-typed edit in its own model, whichever is opened', async () => {
   stored = { models: [x5, a4] };
-  await setUp(document);
+  await openModel('BMW X5');
   button('Edit BMW X5').click();
-  button('Remove Audi A4').click();
-  cancelEditing().click();
-  expect(byId('models').querySelector('[role="group"]')).not.toBeNull();
-  expect(document.activeElement).toBe(button('Edit BMW X5'));
+  type(editModel(), 'X3');
+
+  savedButton('Audi A4').click();
+  expect(shown(editForm())).toBe(false);
+  button('Edit Audi A4').click();
+  expect(editName()).toBe('Edit Audi A4');
+  expect(editMake().value).toBe('Audi');
+  expect(editModel().value).toBe('A4');
+
+  savedButton('BMW X5').click();
+  expect(shown(editForm())).toBe(true);
+  expect(editName()).toBe('Edit BMW X5');
+  expect(editModel().value).toBe('X3');
+  expect(drafts()).toEqual({ 'edit-model:one': 'X3' });
+});
+
+test('brings a half-typed edit back with its model', async () => {
+  stored = { models: [x5, a4] };
+  await openModel('BMW X5');
+  button('Edit BMW X5').click();
+  type(editMake(), 'Mini');
+  type(editModel(), '');
+  expect(drafts()).toEqual({ 'edit-make:one': 'Mini', 'edit-model:one': '' });
+
+  await openSetup();
+  expect(opened()).toEqual(['BMW X5']);
+  expect(shown(editForm())).toBe(true);
+  expect(editMake().value).toBe('Mini');
+  expect(editModel().value).toBe('');
+
+  // Typed back to what is saved, there's nothing half typed, and the fields stay.
+  type(editMake(), 'BMW');
+  type(editModel(), 'X5');
+  expect(drafts()).toEqual({});
+  changed({ models: {} }, 'local');
+  await new Promise((done) => setTimeout(done));
+  expect(shown(editForm())).toBe(true);
+});
+
+test('drops, on opening, a half-typed edit of a model that has gone', async () => {
+  kept = { setup: { openModelId: 'gone', drafts: { 'edit-model:gone': 'X3', make: 'Au' } } };
+  stored = { models: [x5] };
+  await openSetup();
+  expect(drafts()).toEqual({ make: 'Au' });
+  expect(shown(editForm())).toBe(false);
+});
+
+test.each([
+  ['', 'X5', 'Enter a make.', ''],
+  ['BMW', '  ', '', 'Enter a model.'],
+  ['', '', 'Enter a make.', 'Enter a model.'],
+])(
+  'does not change a model to make %j with model %j, and the field says why',
+  async (typedMake, typedModel, makeWhy, modelWhy) => {
+    stored = { models: [x5] };
+    await openModel('BMW X5');
+    button('Edit BMW X5').click();
+    type(editMake(), typedMake);
+    type(editModel(), typedModel);
+    editSave().click();
+    expect(status()).toBe('Not saved.');
+    expect(byId('edit-make-why').textContent).toBe(makeWhy);
+    expect(byId('edit-model-why').textContent).toBe(modelWhy);
+    expect(editMake().getAttribute('aria-invalid')).toBe(String(makeWhy !== ''));
+    expect(editModel().getAttribute('aria-invalid')).toBe(String(modelWhy !== ''));
+    expect(document.activeElement).toBe(makeWhy ? editMake() : editModel());
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    cancelEditing().click();
+    button('Edit BMW X5').click();
+    expect(byId('edit-make-why').textContent).toBe('');
+    expect(byId('edit-model-why').textContent).toBe('');
+  },
+);
+
+test('keeps what is typed while an edit is being saved, in its own model', async () => {
+  let answer: () => void = () => {};
+  sendMessage.mockImplementation(
+    (message: unknown) => new Promise((done) => (answer = () => done(worker(message)))),
+  );
+  stored = { models: [x5, a4] };
+  await openModel('BMW X5');
+  button('Edit BMW X5').click();
+  type(editModel(), 'X3');
+  editSave().click();
+  type(editModel(), 'X4');
+  // A second press does nothing while the first is being saved.
+  editSave().click();
+  savedButton('Audi A4').click();
+  answer();
+  await says('Saved.');
+  expect(sendMessage).toHaveBeenCalledTimes(1);
+  expect(opened()).toEqual(['Audi A4']);
+  expect(shown(editForm())).toBe(false);
+  expect(drafts()).toEqual({ 'edit-model:one': 'X4' });
+
+  savedButton('BMW X3').click();
+  expect(editModel().value).toBe('X4');
 });
 
 test('takes no eleventh model, and says so', async () => {
@@ -469,19 +650,21 @@ test('takes no eleventh model, and says so', async () => {
 
 test('still edits a model when there are 10, and takes another once one is gone', async () => {
   stored = { models: ten };
-  await setUp(document);
+  await openModel('BMW X3');
   expect(form().hidden).toBe(true);
+  expect(typeInstead().disabled).toBe(true);
 
   button('Edit BMW X3').click();
-  expect(form().hidden).toBe(false);
-  expect(document.activeElement).toBe(make());
+  expect(shown(editForm())).toBe(true);
+  expect(document.activeElement).toBe(editMake());
   cancelEditing().click();
-  expect(form().hidden).toBe(true);
+  expect(shown(editForm())).toBe(false);
   expect(document.activeElement).toBe(button('Edit BMW X3'));
 
   button('Remove BMW X3').click();
   button('Remove BMW X3').click();
   await says('Removed BMW X3.');
+  expect(typeInstead().disabled).toBe(false);
   expect(form().hidden).toBe(false);
   expect(byId('models-full').hidden).toBe(true);
 });
@@ -596,7 +779,7 @@ test.each([
   if (closes) typeInstead().click();
   add('Tesla', '');
   type(model(), 'Mo');
-  cancelEditing().click();
+  cancelTyping().click();
   expect(make().value).toBe('');
   expect(model().value).toBe('');
   expect(byId('model-why').textContent).toBe('');
@@ -662,19 +845,35 @@ test('follows changes in storage, keeping what is typed and where the focus is',
   expect(offered()).toEqual(['Mazda MX-5']);
   expect(search().value).toBe('a');
   expect(document.activeElement).toBe(savedButton('BMW X5'));
+
+  savedButton('BMW X5').click();
+  button('Edit BMW X5').click();
+  type(editModel(), 'X3');
+  editModel().focus();
+  stored = { ...stored, seenModels: [] };
+  changed({ seenModels: {} }, 'local');
+  await vi.waitFor(() => expect(offered()).toEqual([]));
+  expect(editModel().value).toBe('X3');
+  expect(document.activeElement).toBe(editModel());
 });
 
-test('keeps what is typed when the model being edited goes elsewhere', async () => {
-  stored = { models: [x5] };
-  await setUp(document);
+test('drops a half-typed edit when its model goes elsewhere, and puts it in no other', async () => {
+  stored = { models: [x5, a4] };
+  await openModel('BMW X5');
   button('Edit BMW X5').click();
-  type(model(), 'X3');
+  type(editModel(), 'X3');
 
-  stored = { models: [] };
+  stored = { models: [a4] };
   changed({ models: {} }, 'local');
-  await vi.waitFor(() => expect(heading()).toBe('Add a model'));
-  expect(model().value).toBe('X3');
-  expect(submit().textContent).toBe('Add model');
+  await vi.waitFor(() => expect(saved()).toEqual(['Audi A4']));
+  expect(shown(editForm())).toBe(false);
+  expect(drafts()).toEqual({});
+  expect(model().value).toBe('');
+
+  savedButton('Audi A4').click();
+  expect(shown(editForm())).toBe(false);
+  button('Edit Audi A4').click();
+  expect(editModel().value).toBe('A4');
 });
 
 test('no longer says what it did once something is typed', async () => {
@@ -687,8 +886,10 @@ test('no longer says what it did once something is typed', async () => {
 
 test('shows a name from storage as text', async () => {
   stored = { models: [{ ...x5, make: '<img src=x>' }] };
-  await setUp(document);
-  expect(names()).toEqual(['<img src=x> X5']);
+  await openModel('<img src=x> X5');
+  expect(saved()).toEqual(['<img src=x> X5']);
+  button('Remove <img src=x> X5').click();
+  expect(questions()).toEqual(['Remove <img src=x> X5? Its cars are removed too.']);
   expect(byId('models').querySelector('img')).toBeNull();
 });
 
@@ -712,7 +913,9 @@ test('keeps one saved model open at a time, and its must-haves are in it', async
   savedButton('BMW X5').click();
   expect(opened()).toEqual(['BMW X5']);
   const panel = () =>
-    byId(byId('models').querySelector('[aria-controls]')!.getAttribute('aria-controls')!);
+    byId(
+      byId('models').querySelector('[aria-controls]')!.getAttribute('aria-controls')!,
+    ).querySelector('#open-must-haves')!;
   expect(panel().textContent).toBe('No must-haves yet.');
 
   savedButton('Audi A4').click();

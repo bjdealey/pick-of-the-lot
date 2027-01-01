@@ -132,6 +132,8 @@ export interface OpenedPopup {
 
 /** The text in Setup that isn't saved yet, by the field's name. */
 export interface Drafts {
+  /** The fields that have text which isn't saved. */
+  names(): string[];
   get(name: string): string | undefined;
   keep(name: string, text: string): void;
   /** For what is saved or cancelled. */
@@ -146,6 +148,7 @@ export function draftsOf(opened: PopupView, keep: (change: ViewChange) => void):
   const drafts = new Map(Object.entries(opened.setup.drafts));
   const write = () => keep({ setup: { drafts: Object.fromEntries(drafts) } });
   return {
+    names: () => [...drafts.keys()],
     get: (name) => drafts.get(name),
     keep(name, text) {
       drafts.set(name, text);
