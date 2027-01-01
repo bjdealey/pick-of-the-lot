@@ -33,6 +33,8 @@ never a saved model or car.
 
 - At most about 800 by 600 pixels, so a car is a compact row, and at most three are compared.
 - Opening a car closes the popup. It comes back where it was.
-- A flow can't press the toolbar button. Flows open `popup.html` in a tab at the popup's size, one checks that the manifest names it, and the
-  owner tries the real popup before a release.
+- A flow can't press the toolbar button. Most open `popup.html` in a tab at the popup's size, one opens the real popup from the worker, and the
+  owner tries it at 200% zoom before a release.
+- The page has to ask for its width in fixed pixels. Tried in Chromium 161 on 2027-01-01: 760 pixels gave 760, `max-width: 100vw` gave 25, and at 200%
+  zoom the page got 400 by 300.
 - The code that opened the shortlist's tab, and the message for when it couldn't, are removed.

@@ -34,13 +34,14 @@ The toolbar button opens `popup.html` as the browser's popup for it. It's the ex
 
 - It has a header with the product's name and two buttons, **Shortlist** and **Setup**, which say which of the two is open. Comparing is a third
   screen, reached from the shortlist.
-- It's 760 pixels wide and 560 high, and only the part under the header scrolls. In a tab it has the same width, centred, and the height of the
-  window. Narrower than that, down to 380 pixels, everything is still there without scrolling sideways: a row's facts then stack.
+- It asks for 760 pixels wide and 560 high, in fixed pixels: a width taken from the window collapses a popup, as tried in Chromium on 2027-01-01. Only the part under the header scrolls, also when the browser gives it less height. In a tab it has the same width, centred, and the height of the
+  window. At 200% zoom a popup gets about 400 by 300. From 300 to 700 pixels wide a row's facts stack, and from 380 everything is there without scrolling sideways. Under 300 the wide layout stays, since a popup that is just opening can be that small for a moment.
 - With no saved model and nothing to restore, it opens on Setup. Else it opens on the shortlist.
 - **It opens again as it was left**, until the browser closes: the screen, the model chosen, the order, how far the list was scrolled, which cars are open and
   ticked, whether hidden and removed cars are shown, and in Setup the open model and the text in each field that isn't saved yet. Each is kept at once as it changes,
   since the browser closes a popup without a warning.
 - What has gone since, such as a ticked car or the open model, is left out without a message. Text that belongs to a model that has gone is dropped.
+- A part of Setup that is closed, such as "Type a model instead" or a must-have's wordings, is opened when there is kept text in it.
 - Saving or cancelling a form clears what was kept of it.
 - If the view can't be kept or read, the popup works all the same and starts at its usual place.
 - The browser's "Extension options" entry opens the same page in a tab. With both open, they show the same cars and models, and the last one used decides
@@ -66,6 +67,7 @@ The toolbar button opens `popup.html` as the browser's popup for it. It's the ex
 - Each saved model has 0 to 20 must-haves. Each has a name and 1 to 10 wordings; the name is the first wording.
 - **The names in "Starter wordings" below are buttons**, each pressed or not. Pressing one adds that must-have with its wordings, and pressing it again removes it.
   One counts as pressed when the model has a must-have of that name, as a wording is compared.
+- Presses are saved one after another, each on top of the one before, and none is dropped, however fast they come. If one can't be saved, its button goes back and the popup says so.
 - Any other must-have is added by its name alone, in one field.
 - The wordings of each must-have are behind a "Wordings" button, with how many there are. There the user can change its name and its wordings.
 - Removing a must-have offers "Undo" until the next change or until the popup closes. Undo puts it back as it was, in its place, with its wordings.
@@ -103,8 +105,7 @@ The toolbar button opens `popup.html` as the browser's popup for it. It's the ex
   and every must-have listed: `Looks good`.
 - A car that isn't read, and whose model has must-haves, also has `Open to check options`.
 - A car that lacks a must-have has no `Score`.
-- Each label has the look of its tone: good for `Good price` and `Looks good`; caution for `Not listed` and `High miles`; bad for `Missing`, `Heavy miles` and
-  `Pricey for spec`; neutral for the others. The words say it all without the colour.
+- Each label has the look of its tone: good for `Good price` and `Looks good`; caution for `Not listed` and `High miles`; bad for `Missing`, `Heavy miles` and `Pricey for spec`; caution for `Open to check options`; and for `Score` the tone that the score has in "Verdicts". The words say it all without the colour.
 - Labels never cover or block Sytner's own links and buttons, and Sytner's order isn't changed.
 - They change without a reload when a model or a setting changes, and when a car is read in another tab.
 
@@ -137,22 +138,22 @@ The toolbar button opens `popup.html` as the browser's popup for it. It's the ex
 - Each row in the shortlist and in the hidden cars has a "Compare" tick box. With three ticked, the others are disabled and the popup says "Three cars at most".
 - With one ticked or more, a bar at the bottom says how many, with "Clear" and "Compare". Compare needs two.
 - Ticks stay when the model or the order is changed. A car that is removed, gone or deleted loses its tick. When fewer than two are left while comparing, the popup goes back to the shortlist.
-- The comparison is a table with a column for each car, in the order of "Best first", under its name, which opens its page. Back returns to the shortlist as it was.
+- The comparison is a table with a column for each car, in the order of "Best first" with those without a score last, under its name, which opens its page. Back returns to the shortlist as it was.
 
-| Row                         | Shows                                                     | Best                                    |
-| --------------------------- | --------------------------------------------------------- | --------------------------------------- |
-| Score                       | The score, or "No score"                                  | Highest                                 |
-| Price                       | Pounds, and "excludes VAT" when it does                   | Lowest, unless one of them excludes VAT |
-| Price for spec              | The price reason of "How a car is judged"                 | Lowest `diff`                           |
-| Mileage                     | Miles                                                     | Lowest                                  |
-| Miles a year                | The mileage reason                                        | Lowest `perYear`                        |
-| Year                        | The year                                                  | Newest                                  |
-| One for each must-have      | Listed, Missing, Not listed or Not read yet               | Listed                                  |
-| Options read                | How many, or "Not read yet"                               | None                                    |
-| Dealer, Last seen and Notes | The dealer, the date, and "Reserved" or "Ex-demonstrator" | None                                    |
+| Row                         | Shows                                                                                                              | Best                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
+| Score                       | The score, or "No score"                                                                                           | Highest                                 |
+| Price                       | Pounds, and "excludes VAT" when it does                                                                            | Lowest, unless one of them excludes VAT |
+| Price for spec              | The difference in whole percent: "6% less than 8 similar cars", "Same as 8 similar cars", or why it isn't compared | Lowest percentage                       |
+| Mileage                     | Miles                                                                                                              | Lowest                                  |
+| Miles a year                | The mileage reason, such as "About 12,000 miles a year: high"                                                      | Lowest number of miles in it            |
+| Year                        | The year                                                                                                           | Newest                                  |
+| One for each must-have      | Listed, Missing, Not listed or Not read yet                                                                        | Listed                                  |
+| Options read                | How many, or "Not read yet"                                                                                        | None                                    |
+| Dealer, Last seen and Notes | The dealer, the date, and "Reserved" or "Ex-demonstrator"                                                          | None                                    |
 
 - **Best** is marked with the word. It needs two cars with a known value, and values that aren't all the same. Cars that share the best value are all marked. A value that isn't known is "Not listed"
-  or what the reason says, and is never best. Scores and differences are compared as they're shown, rounded.
+  or what the reason says, and is never best. Every value is compared as it's shown, rounded, so two cells with the same number are never told apart.
 - Must-haves of different models are one row when their names are the same, as a wording is compared. A car whose model doesn't have that must-have shows "Not a must-have", is never best and doesn't count
   as known.
 
@@ -282,6 +283,8 @@ tokens in those blocks, and anything from an account page.
 | Labels on cards    | None                                                                                                                           | A card without id, make, model or price gets none, and is counted as unreadable | They come as cards come        | No difference |
 | Note on a car page | None                                                                                                                           | "This car's details couldn't be read. Sytner may have changed the page."        | Comes once the page has loaded | No difference |
 
+- These messages of V1 stay as they are: on the shortlist "Couldn't work out labels for cars since <date>"; on Sytner's results "Pick of the Lot couldn't check these cars. Reload the page to try again."; and on a
+  car page "Couldn't save what this page says. Try again." and "Pick of the Lot couldn't check this car. Reload the page to try again."
 - The extension never needs the user to be signed in to Sytner, and reads nothing about it.
 - The page message is shown when, on one page load, there are cards and none can be read, or a car page has no usable
   data block. A later good read of the same kind clears it.
@@ -296,9 +299,9 @@ tokens in those blocks, and anything from an account page.
 Near to Sytner's site as seen on 2027-01-01, so that it looks at home there: a dark navy header, blue buttons, white panels with thin grey-blue lines and barely rounded corners. It never uses
 Sytner's logo, name as its own, pictures or font files, and always shows its own name.
 
-- **Type:** Inter if the computer has it, else Arial, else any sans-serif. 400 for text and 700 for headings, buttons, scores and labels. Text is 14 pixels or larger, but for the product's name in the strip, at 12.
+- **Type:** in the popup, Inter if the computer has it, else Arial, else any sans-serif. On Sytner's pages Arial, else any sans-serif: the site has a font of its own called Inter, and asking for it could make the browser fetch it. 400 for text and 700 for headings, buttons, scores and labels. Text is 14 pixels or larger, but for the product's name in the strip, at 12.
 - **Shape:** corners of 4 pixels, and full rounding for the score and for verdicts. Spaces in steps of 4 pixels. Lines of 1 pixel.
-- **Buttons:** the main one in each form or bar is filled with `action`. The others have a line around them. Each is at least 32 pixels high, and a tick box has an area of at least 24 by 24.
+- **Buttons:** the main one in each form or bar is filled with `action`, and in dark has a line of 1 pixel in `link`, so that its edge stands out. The others have a line around them. Each is at least 32 pixels high, and a tick box has an area of at least 24 by 24.
 - **Focus:** a ring of 2 pixels in `link`, or white on the header, 2 pixels away from what it's around.
 - **Movement:** none that lasts longer than 150 milliseconds, and none when the user asks for reduced motion.
 - A tone has its own fill and ink, and a mark before the words: a tick for good, an exclamation mark for caution, a cross for bad and none for neutral. Marks are drawn, not typed, and hidden from a screen reader.
@@ -369,7 +372,7 @@ export function milesPerYear(car: Car, now: Date): number | null {
 
 - **Unit (Vitest):** everything in `packages/shared`, including each boundary in the tables above, and the worked
   example. DOM reading with jsdom. Data blocks with missing, wrong and extra fields.
-- **Flows (Playwright):** one for each story, on sample pages. They open `popup.html` in a tab, at 760 by 560 pixels, since a flow can't press the toolbar button. The main ones are `@smoke`: add a model and see labels;
+- **Flows (Playwright):** one for each story, on sample pages. They open `popup.html` in a tab, at 760 by 560 pixels. One opens the real popup, with `chrome.action.openPopup()` in the worker, and checks that it's there and as wide as asked for. The main ones are `@smoke`: add a model and see labels;
   open a car and see it on the shortlist; a hidden car is counted and shown.
 - **It sends nothing:** no flow has a request from the extension. The fixture already fails a flow for an unexpected one.
 - **By hand, by the owner, before each release:** on the real site, since a sample page can't show that it changed, and with the real popup, at 100% and 200% zoom.

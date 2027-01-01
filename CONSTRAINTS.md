@@ -31,16 +31,16 @@ Last reviewed: 2027-01-01.
 
 ## Numbers
 
-| What           | Limit                                                                          | Why                                                        | Checked by                 |
-| -------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------- | -------------------------- |
-| Types and lint | 0 errors                                                                       | The template's bar                                         | `pnpm factory:check`       |
-| Package        | 0 problems                                                                     | What the owner approved                                    | `check-package.mjs`, in CI |
-| Judging a list | 1,000 cars in under 200 ms in Node                                             | The shortlist opens without a wait                         | a unit test, `pnpm test`   |
-| Reading cards  | Changes are gathered for 300 ms, and only new or changed cards are read        | Sytner's page must stay smooth                             | a unit test, `pnpm test`   |
-| Stored cars    | 1,000 at most and `cars` under 8 MB as JSON, least recently seen deleted first | Under the 10 MB that `storage` allows                      | a unit test, `pnpm test`   |
-| Option lines   | 300 for each car, 300 characters for each                                      | One odd page can't fill the storage                        | a unit test, `pnpm test`   |
-| Popup          | 760 by 560 pixels, and no sideways scrolling from 380 pixels wide              | A browser allows 800 by 600, and half of that at 200% zoom | a flow, `pnpm e2e`         |
-| Opening        | The first row is there within 1 second with 1,000 stored cars                  | It opens many times in a visit                             | a flow, `pnpm e2e`         |
+| What           | Limit                                                                          | Why                                                        | Checked by                                                               |
+| -------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Types and lint | 0 errors                                                                       | The template's bar                                         | `pnpm factory:check`                                                     |
+| Package        | 0 problems                                                                     | What the owner approved                                    | `check-package.mjs`, in CI                                               |
+| Judging a list | 1,000 cars in under 200 ms in Node                                             | The shortlist opens without a wait                         | a unit test, `pnpm test`                                                 |
+| Reading cards  | Changes are gathered for 300 ms, and only new or changed cards are read        | Sytner's page must stay smooth                             | a unit test, `pnpm test`                                                 |
+| Stored cars    | 1,000 at most and `cars` under 8 MB as JSON, least recently seen deleted first | Under the 10 MB that `storage` allows                      | a unit test, `pnpm test`                                                 |
+| Option lines   | 300 for each car, 300 characters for each                                      | One odd page can't fill the storage                        | a unit test, `pnpm test`                                                 |
+| Popup          | 760 by 560 pixels, and no sideways scrolling from 380 pixels wide              | A browser allows 800 by 600, and half of that at 200% zoom | flows, `pnpm e2e`; the real popup at 200% zoom by hand, before a release |
+| Opening        | The first row is there within 1 second with 1,000 stored cars                  | It opens many times in a visit                             | a flow, `pnpm e2e`                                                       |
 
 ## Tests
 

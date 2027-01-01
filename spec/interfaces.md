@@ -135,17 +135,18 @@ keeps a stored field when the page leaves it out, so a card never wipes the opti
 Sent with `chrome.runtime.sendMessage`. Every answer has one shape:
 
 ```ts
-type Answer<T> = { ok: true; value: T } | { ok: false; error: 'invalid' | 'limit' | 'storage' };
+type Answer<T> =
+  { ok: true; value: T } | { ok: false; error: 'invalid' | 'limit' | 'storage' | 'failed' };
 ```
 
-| `type`          | From    | Payload                                                   | Value                                                          |
-| --------------- | ------- | --------------------------------------------------------- | -------------------------------------------------------------- |
-| `cards-seen`    | content | `{ cars: SeenCar[]; unreadable: number }`, up to 100 cars | `{ labels: Record<CarId, Label[]> }`: ids of saved models only |
-| `car-page-seen` | content | `{ id: CarId; result: CarPageResult; again?: true }`      | `CarPageNote`, below                                           |
-| `save-model`    | Popup   | `{ model: SavedModel }`: new, or changed by `id`          | `null`                                                         |
-| `remove-model`  | Popup   | `{ id: string }`                                          | `null`                                                         |
-| `save-settings` | Popup   | `{ settings: Settings }`                                  | `null`                                                         |
-| `set-removed`   | Popup   | `{ id: CarId; removed: boolean }`                         | `null`                                                         |
+| `type`          | From    | Payload                                                                 | Value                                                          |
+| --------------- | ------- | ----------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `cards-seen`    | content | `{ cars: SeenCar[]; unreadable: number; again?: true }`, up to 100 cars | `{ labels: Record<CarId, Label[]> }`: ids of saved models only |
+| `car-page-seen` | content | `{ id: CarId; result: CarPageResult; again?: true }`                    | `CarPageNote`, below                                           |
+| `save-model`    | Popup   | `{ model: SavedModel }`: new, or changed by `id`                        | `null`                                                         |
+| `remove-model`  | Popup   | `{ id: string }`                                                        | `null`                                                         |
+| `save-settings` | Popup   | `{ settings: Settings }`                                                | `null`                                                         |
+| `set-removed`   | Popup   | `{ id: CarId; removed: boolean }`                                       | `null`                                                         |
 
 ```ts
 type CarPageNote =
@@ -158,8 +159,10 @@ type CarPageNote =
 
 - The worker checks each payload as unknown, and `sender.id`. It takes the first two only from a tab on the site, and
   the others only from the extension's own pages (`sender.url`).
-- `car-page-seen` with `again` is the page of a car that was sent before, after `judgements-changed`. If the car is stored, nothing is written and the note is worked out from what is stored: `gone` when it has `goneAt`.
-  If it isn't, the message is taken as a first one. So an old tab can't make a car look newly seen, and two open tabs can't keep setting each other off.
+- `again` marks what a tab sent before and sends again after `judgements-changed`. It's never a new sighting: no time of a stored car changes.
+- `car-page-seen` with `again`: when `result.kind` is `car` or `gone` and the car is stored, nothing is written and the note is worked out from what is stored, as `gone` when it has `goneAt`. When it isn't stored, `car`
+  is taken as a first message. For `other-page`, `unreadable` and `not-used` the answer is the same as the first time, whether or not the car is stored, and nothing is written. So a note that asks for a
+  reload keeps asking, an old tab can't bring back a message that was cleared, and two open tabs can't keep setting each other off.
 - The note is judged against all the stored cars and the saved mileage numbers, as the shortlist is.
 - All of them can be sent twice with the same result.
 - If the extension was updated while a page was open, sending fails: the content script then stops without an error.
@@ -177,13 +180,15 @@ There are none: no part of the extension contacts Sytner or anything else.
 
 `chrome.storage.local`, never `sync`. Each key is read by a parser that takes anything and falls back to its default.
 
-| Key           | Value                                                                                         | Default           |
-| ------------- | --------------------------------------------------------------------------------------------- | ----------------- |
-| `settings`    | `Settings`                                                                                    | 10,000 and 15,000 |
-| `models`      | `SavedModel[]`                                                                                | `[]`              |
-| `cars`        | `Record<CarId, Car>`                                                                          | `{}`              |
-| `seenModels`  | `{ make: string; model: string }[]`, 500 at most, newest first                                | `[]`              |
-| `readTrouble` | `{ cardsSince: number \| null; carPagesSince: number \| null; savingSince?: number \| null }` | all `null`        |
+| Key           | Value                                                                                                                       | Default           |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `settings`    | `Settings`                                                                                                                  | 10,000 and 15,000 |
+| `models`      | `SavedModel[]`                                                                                                              | `[]`              |
+| `cars`        | `Record<CarId, Car>`                                                                                                        | `{}`              |
+| `seenModels`  | `{ make: string; model: string }[]`, 500 at most, newest first                                                              | `[]`              |
+| `readTrouble` | `{ cardsSince: number \| null; carPagesSince: number \| null; savingSince?: number \| null; labelsSince?: number \| null }` | all `null`        |
+
+`chrome.storage.session` has two more: `notUsed`, the ids in ADR 0002, which the worker alone writes, and `popupView`.
 
 ### `popupView`, in `chrome.storage.session`
 
