@@ -1073,6 +1073,43 @@ test('keeps the focus when storage tells of the save before the worker answers',
   expect(document.activeElement).toBe(wordingsIn('Hitch').button);
 });
 
+test.each([
+  ['the worker answers', () => {}],
+  [
+    'storage tells of it first',
+    () =>
+      set.mockImplementation(async (items: Record<string, unknown>) => {
+        stored = { ...stored, ...structuredClone(items) };
+        changed();
+        await new Promise((done) => setTimeout(done, 10));
+      }),
+  ],
+])(
+  "shows a renamed must-have as saved, not a removed one's half-typed text, when %s",
+  async (_, order) => {
+    const hitch = { name: 'Hitch', wordings: ['Hitch'] };
+    const { drafts } = await openInPopup([withMustHaves(hitch, towBar)]);
+    const old = openWordings('Hitch');
+    type(old.name, 'Hitch ball');
+    type(old.others, 'hook');
+    stored = { models: [withMustHaves(towBar)] };
+    changed();
+    await vi.waitFor(() => expect(listed()).toEqual(['Tow bar']));
+
+    order();
+    const form = openWordings('Tow bar');
+    type(form.name, 'Hitch');
+    form.save.click();
+    await usualSays('Saved.');
+    const renamed = wordingsIn('Hitch');
+    expect(renamed.form.hidden).toBe(true);
+    expect(renamed.button.getAttribute('aria-expanded')).toBe('false');
+    expect(renamed.name.value).toBe('Hitch');
+    expect(renamed.others.value).toBe('towbar');
+    expect(drafts.names()).toEqual([]);
+  },
+);
+
 test('does not bring back a must-have that was removed before its wordings were saved', async () => {
   await openInPopup([withMustHaves(towBar, massage)]);
   const letGo = holdWrites();

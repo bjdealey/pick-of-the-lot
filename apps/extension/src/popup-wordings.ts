@@ -246,8 +246,14 @@ export function wordingsPart(
       // Another model may be open by now, or none.
       const here = shown?.id === model.id;
       if (outcome === 'saved') {
-        // What was typed since then stays, under the name that the must-have has now.
         opened.delete(old);
+        // A removed must-have of the new name may have left text, which mustn't come back in this one. The list
+        // may already show it, if storage told of the save first, and the refresh below puts that right.
+        if (name !== old) {
+          for (const field of fields) drafts.drop(draftName(field, model.id, name));
+          if (here) opened.delete(name);
+        }
+        // What was typed since then stays, under the name that the must-have has now.
         for (const { field, text } of sent) {
           const key = draftName(field, model.id, old);
           const typed = drafts.get(key);
